@@ -2596,6 +2596,40 @@
                     : list.reduce((best, c) => (Math.abs(c.year - y) < Math.abs(best.year - y) ? c : best), list[0]);
                 row[1] = c.key;
             }));
+            separateCrossGenderNames(sheets, seen);
+        }
+
+        // ── Same name on a boys sheet AND a girls sheet ─────────────────────
+        // Athletes are keyed by name, so one name on both a boys and a girls sheet used to become ONE
+        // record, tagged with whichever gender loaded first (boys load first). A girl could then vanish
+        // from the girls rankings, or get ranked against the boys. Now the girl keeps her own record,
+        // named like "Michelle Riegler ('92)" (the class-year suffix is hidden on screen by displayName).
+        // The boys record keeps the plain name. Any collision is logged to the console and listed in
+        // window.__genderNameCollisions, which usually points at a typo'd row in one of the sheets.
+        const crossGenderSeen = { M: new Map(), F: new Map() };   // lowercase name -> class year (first one seen)
+        const crossGenderSuffix = new Map();                      // lowercase name -> "Name ('YY)" for the girl
+        function separateCrossGenderNames(sheets, seen) {
+            seen.forEach((v, k) => {
+                const g = k.charAt(0), lower = v.name.toLowerCase();
+                if (!crossGenderSeen[g].has(lower)) crossGenderSeen[g].set(lower, Math.max.apply(null, v.years));
+            });
+            crossGenderSeen.F.forEach((yr, lower) => {
+                if (!crossGenderSeen.M.has(lower) || crossGenderSuffix.has(lower)) return;
+                const name = (() => { for (const sh of sheets) for (const r of (sh.rows || [])) if (sh.gender === 'F' && r && (r[1] || '').trim().toLowerCase() === lower) return r[1].trim(); return lower; })();
+                crossGenderSuffix.set(lower, `${name} ('${String(yr).slice(-2)})`);
+                (window.__genderNameCollisions = window.__genderNameCollisions || []).push(name + ' (girls ' + yr + ' / also on a boys sheet)');
+                console.warn('Name on both a boys and a girls sheet, kept as separate people: ' + name);
+            });
+            if (!crossGenderSuffix.size) return;
+            sheets.forEach(({ rows, gender }) => {
+                if (gender !== 'F') return;
+                (rows || []).forEach(row => {
+                    if (!row || row.length < 5) return;
+                    const name = (row[1] || '').trim();
+                    const key = crossGenderSuffix.get(name.toLowerCase());
+                    if (key && !SUFFIXED_NAME.test(name)) row[1] = key;
+                });
+            });
         }
 
         function ingestEventRows(store, eventName, rows, gender, layout) {
