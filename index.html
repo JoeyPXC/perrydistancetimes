@@ -10091,11 +10091,60 @@
             return out;
         }
 
+        // Program Snapshot numbers for one program, from the State Qualifiers sheet
+        // (one row per event entry; a relay is ONE entry with several names) plus
+        // the team championship years. All-Ohio = top 5 before 1970, top 6 from 1970, top 8 from 1999 on.
+        async function buildTrackSnapshotHtml(gender, d) {
+            let recs = [];
+            try { recs = (await getStateQualifiersData(gender)) || []; } catch(e) {}
+            const years = new Set(), people = new Set();
+            let allOhio = 0, champs = 0;
+            recs.forEach(r => {
+                const y = parseInt(r.year, 10);
+                if (y) years.add(y);
+                (r.names || []).forEach(n => {
+                    const k = n.replace(/\*$/, '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
+                    if (k) people.add(k);
+                });
+                const m = String(r.place || '').match(/^\s*(\d+)/);
+                if (m) {
+                    const pl = parseInt(m[1], 10);
+                    if (pl === 1) champs++;
+                    if (pl >= 1 && pl <= (y >= 1999 ? 8 : y >= 1970 ? 6 : 5)) allOhio++;
+                }
+            });
+            const item = (val, label, link) => `
+                <div class="program-snapshot-item${link ? ' program-snapshot-link' : ''}"${link ? ` onclick="switchTrackTab('statequalifiers')"` : ''}>
+                    <div><div class="program-snapshot-value">${val}</div><div class="program-snapshot-label">${label}</div></div>
+                    ${link ? '<svg class="card-chevron" viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>' : ''}
+                </div>`;
+            const cnt = k => ((d && d[k]) || []).length;
+            let items = '';
+            if (recs.length) {
+                items += item(years.size, 'State Meet Appearances');
+                items += item(recs.length, 'State Events Qualified', true);
+                items += item(people.size, 'Athletes at State', true);
+                if (allOhio) items += item(allOhio, 'All-Ohio Finishes');
+                if (champs) items += item(champs, 'State Champions');
+            }
+            [['regChamp','Regional Championships'],['distChamp','District Championships'],['sectChamp','Sectional Championships'],
+             ['fedChamp','Federal League Championships'],['starkChamp','Stark County Championships']].forEach(([k, label]) => {
+                if (cnt(k)) items += item(cnt(k), label);
+            });
+            if (!items) return '';
+            return `<div class="program-snapshot">
+                <div class="program-snapshot-title">📊 Program Snapshot</div>
+                <div class="program-snapshot-grid">${items}</div>
+                ${recs.length ? '<p style="font-size:10px;color:var(--text-muted);margin:8px 2px 0;">A relay counts as one event. All-Ohio = top 5 before 1970, top 6 from 1970, top 8 from 1999 on.</p>' : ''}
+            </div>`;
+        }
+
         async function buildTrackChampsHtml(gender) {
             const EMPTY = `<p style="text-align:center;padding:20px;color:var(--text-muted);font-weight:600;">No team championship data added yet.</p>`;
             const d = await getTrackChampsData(gender);
-            if (!d) return EMPTY;
-            let html = '';
+            const snapshot = await buildTrackSnapshotHtml(gender, d);
+            if (!d) return snapshot || EMPTY;
+            let html = snapshot;
             TRACK_CHAMP_SECTIONS.forEach(([key,,title,bg,fg,img,h,faded]) => {
                 const years = (d[key] || []).slice().sort((a,b)=>a-b);
                 if (!years.length) return;
