@@ -10127,9 +10127,12 @@
              ['fedChamp','Federal League Championships'],['starkChamp','Stark County Championships']].forEach(([k, label]) => {
                 if (cnt(k)) stats.push([cnt(k), label]);
             });
-            // Two boxes per row; if the count is odd the last box spans the full width (centered).
+            // State Meet Appearances sits alone, centered, across the top; everything under it goes
+            // two per row, and an odd one out at the end spans the full width.
+            const lead = recs.length ? 1 : 0;
+            const rest = stats.length - lead;
             let items = stats.map(([val, label], i) => `
-                <div class="program-snapshot-item${stats.length % 2 && i === stats.length - 1 ? ' snapshot-wide' : ''}">
+                <div class="program-snapshot-item${(i < lead || (rest % 2 && i === stats.length - 1)) ? ' snapshot-wide' : ''}">
                     <div class="program-snapshot-value">${val}</div><div class="program-snapshot-label">${label}</div>
                 </div>`).join('');
             if (recs.length) items += `
