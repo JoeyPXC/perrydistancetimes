@@ -10001,6 +10001,7 @@
         async function renderTrackRecordsPage(container) {
             if (navCache.trackrecords[genderFilter]) {
                 container.innerHTML = navCache.trackrecords[genderFilter];
+                linkAthleteNamesIn(container, '.records-name-line');
                 return;
             }
             container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-muted);font-weight:600;">⏳ Loading track records…</p>';
@@ -10015,6 +10016,7 @@
 
                 navCache.trackrecords[genderFilter] = inner;
                 container.innerHTML = inner;
+                linkAthleteNamesIn(container, '.records-name-line');
             } catch(e) {
                 renderLoadError(container, 'track records', e);
             }
