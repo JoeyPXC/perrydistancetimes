@@ -643,6 +643,9 @@
         .records-table tbody tr:nth-child(even) td { background:var(--bg); }
         .col-record-event { width:24%; font-weight:800; }
         .col-record-holder { width:auto; }
+        .records-subhead { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted); margin:14px 2px 8px; }
+        .records-mark-note { display:block; font-size:10px; font-weight:600; color:var(--text-muted); white-space:normal; margin-top:2px; }
+        .records-loc { display:block; font-size:10px; font-weight:600; color:var(--text-muted); white-space:normal; }
         .col-record-mark { width:78px; text-align:center; font-weight:800; white-space:nowrap; }
         .col-record-year { width:48px; text-align:center; color:var(--text-muted); }
         .records-name-line { display:block; line-height:1.4; }
@@ -910,7 +913,7 @@
                     const add = u => { if (u) list.push(strip(u)); };
                     [XC_ALL_TIME_HISTORY_URL, GIRLS_XC_ALL_TIME_HISTORY_URL, XC_AVERAGES_CSV_URL, GIRLS_XC_AVERAGES_CSV_URL,
                      TRACK_HONORS_CSV_URL, YEAR_BY_YEAR_CSV_URL, GIRLS_YEAR_BY_YEAR_CSV_URL, HISTORY_DOC_URL,
-                     BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL,
+                     BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_INDOOR_RECORDS_CSV_URL, GIRLS_INDOOR_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL,
                      GIRLS_STATE_QUALIFIERS_CSV_URL, COLLEGE_BOYS_CSV_URL, COLLEGE_GIRLS_CSV_URL, COLLEGE_LOGOS_CSV_URL,
                      OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL].forEach(add);
                     // Past-season track tabs (the newest season in each set stays live)
@@ -1036,7 +1039,7 @@
             <div class="home-tiles">
                 <button class="home-tile" onclick="goToRankings('PR')"><span class="home-tile-icon">⏱️</span><span class="home-tile-name">Rankings</span><span class="home-tile-desc">Bests, Courses &amp; Virtual Meets</span></button>
                 <button class="home-tile" onclick="openNavMenu('accomplishments')"><span class="home-tile-icon">🏆</span><span class="home-tile-name">XC History</span><span class="home-tile-desc">Accomplishments &amp; Year by Year</span></button>
-                <button class="home-tile" onclick="openRecordsOverlay()"><span class="home-tile-icon">🏅</span><span class="home-tile-name">Track History</span><span class="home-tile-desc">Records &amp; State Qualifiers</span></button>
+                <button class="home-tile" onclick="openRecordsOverlay()"><span class="home-tile-icon">🏅</span><span class="home-tile-name">Track History</span><span class="home-tile-desc">Championships, Records &amp; State Qualifiers</span></button>
                 <button class="home-tile" onclick="openScheduleOverlay()"><span class="home-tile-icon">📋</span><span class="home-tile-name">Schedule</span><span class="home-tile-desc">Meets &amp; Results</span></button>
                 <button class="home-tile" onclick="openNewsOverlay()"><span class="home-tile-icon">📰</span><span class="home-tile-name">News &amp; Updates</span><span class="home-tile-desc">Recaps &amp; Announcements</span></button>
                 <button class="home-tile" onclick="openCoachesOverlay()"><span class="home-tile-icon">👥</span><span class="home-tile-name">Coaches</span><span class="home-tile-desc">Perry Coaching Staff</span></button>
@@ -1250,8 +1253,13 @@
     <div class="nav-overlay" id="recordsOverlay">
         <div class="nav-header">
             <div class="nav-back-btn" title="Back to Leaderboards" onclick="closeRecordsOverlay()">← 🏃</div>
-            <span class="nav-header-title" id="recordsHeaderTitle">🏅 Boys Track Records</span>
+            <span class="nav-header-title" id="recordsHeaderTitle">🏅 Boys Track History</span>
             <button class="nav-close-btn" onclick="closeRecordsOverlay()">✕ Close</button>
+        </div>
+        <div style="display:flex;border-bottom:2px solid var(--border);background:var(--bg);">
+            <button class="nav-tab active" id="trackTabChamps" onclick="switchTrackTab('champs')">🏆 Team Championships</button>
+            <button class="nav-tab" id="trackTabRecords" onclick="switchTrackTab('records')">⏱️ Records</button>
+            <button class="nav-tab" id="trackTabStateQual" onclick="switchTrackTab('statequalifiers')">🏅 State Qualifiers</button>
         </div>
         <div class="nav-gender-toggle-row">
             <div class="gender-toggle-group">
@@ -1261,25 +1269,6 @@
             </div>
         </div>
         <div class="nav-body" id="recordsBody">
-            <!-- content rendered by JS -->
-        </div>
-    </div>
-
-    <!-- ── Track State Qualifiers Overlay ────────────────────────── -->
-    <div class="nav-overlay" id="stateQualifiersOverlay">
-        <div class="nav-header">
-            <div class="nav-back-btn" title="Back to Leaderboards" onclick="closeStateQualifiersOverlay()">← 🏃</div>
-            <span class="nav-header-title" id="stateQualifiersHeaderTitle">🏅 Boys State Qualifiers</span>
-            <button class="nav-close-btn" onclick="closeStateQualifiersOverlay()">✕ Close</button>
-        </div>
-        <div class="nav-gender-toggle-row">
-            <div class="gender-toggle-group">
-                <button class="gender-toggle-btn active" data-gender="M" onclick="setGenderFilter('M')">Boys</button>
-                <button class="gender-toggle-btn" data-gender="F" onclick="setGenderFilter('F')">Girls</button>
-                <button class="gender-toggle-btn" data-gender="ALL" onclick="setGenderFilter('ALL')">All</button>
-            </div>
-        </div>
-        <div class="nav-body" id="stateQualifiersBody">
             <!-- content rendered by JS -->
         </div>
     </div>
@@ -1508,6 +1497,8 @@
         const GIRLS_YEAR_BY_YEAR_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTFAPTTz6Ju-5bWdVr0o7k023IeIsB3Iulfeoil4omH82uQ79UDixFQfFO7pAPndrhPcALXKPghxK9n/pub?output=csv';
         const HISTORY_DOC_URL = 'https://docs.google.com/document/d/e/2PACX-1vQt21HnSOUr_eqbjH8s65XM1H0spgK9Ynge2S0rMx6dCZuYxKOYi3Hnog2B6kQRe0NMI-aW6cosE0rm/pub';
         const BOYS_TRACK_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSdcgNkYDxUyeHu1x9yc8CeF57ppj--gDz8X46J_sfnsy6Yudu1JeCD_VwoZVWh65ahAcU82gRCAu_z/pub?gid=1137153465&single=true&output=csv';
+        const BOYS_INDOOR_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTsVHSi1eWgI67Bwqf49Bpi6ZnrpJFge7uqT-JRxWR-bGShZjhg6sVcaQxXPVcCoaMyGX25XNc11QSI/pub?gid=0&single=true&output=csv';
+        const GIRLS_INDOOR_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTsVHSi1eWgI67Bwqf49Bpi6ZnrpJFge7uqT-JRxWR-bGShZjhg6sVcaQxXPVcCoaMyGX25XNc11QSI/pub?gid=1497978196&single=true&output=csv';
         const GIRLS_TRACK_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSdcgNkYDxUyeHu1x9yc8CeF57ppj--gDz8X46J_sfnsy6Yudu1JeCD_VwoZVWh65ahAcU82gRCAu_z/pub?gid=1497978196&single=true&output=csv';
         const BOYS_STATE_QUALIFIERS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRN9PaVUE5ruvLmir1jNRHlNRd41KvEjuTZe79pTKUGJBJOgVMeas9lRzDmCp-h45lQCaTJoDbqAy2-/pub?gid=769413748&single=true&output=csv';
         const GIRLS_STATE_QUALIFIERS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRN9PaVUE5ruvLmir1jNRHlNRd41KvEjuTZe79pTKUGJBJOgVMeas9lRzDmCp-h45lQCaTJoDbqAy2-/pub?gid=122101465&single=true&output=csv';
@@ -1955,12 +1946,7 @@
                 renderYearByYearPage(document.getElementById('navBody'));
             }
             if (document.getElementById('recordsOverlay').classList.contains('open')) {
-                document.getElementById('recordsHeaderTitle').textContent = trackRecordsPageTitle();
-                renderTrackRecordsPage(document.getElementById('recordsBody'));
-            }
-            if (document.getElementById('stateQualifiersOverlay').classList.contains('open')) {
-                document.getElementById('stateQualifiersHeaderTitle').innerHTML = stateQualifiersPageTitle();
-                renderStateQualifiersPage(document.getElementById('stateQualifiersBody'));
+                renderTrackHistoryTab();
             }
             try { localStorage.setItem('perry_gender_filter', g); } catch(e) {}
         }
@@ -2969,16 +2955,22 @@
         }
 
 
-        function generateUniqueYearsList() {
+        // xcOnly=true limits the list to XC 5K years (used by the Virtual Meet,
+        // which is XC-only). The default scans every event so track seasons
+        // before 1980 show up in the Calendar Year filter too.
+        function generateUniqueYearsList(xcOnly) {
             let yearSet = new Set();
             Object.values(athletes).forEach(athlete => {
                 if (!genderMatches(athlete)) return;
-                if (athlete['XC 5K']) {
+                const evKeys = xcOnly ? ['XC 5K'] : Object.keys(athlete);
+                evKeys.forEach(ev => {
+                    const evData = athlete[ev];
+                    if (!evData || typeof evData !== 'object') return;
                     ['9th', '10th', '11th', '12th'].forEach(grade => {
-                        let yr = extractYearFromTimeValue(athlete['XC 5K'][grade]);
+                        let yr = extractYearFromTimeValue(evData[grade]);
                         if (yr) yearSet.add(yr);
                     });
-                }
+                });
             });
             return Array.from(yearSet).sort((a, b) => b - a);
         }
@@ -3000,7 +2992,7 @@
                 yearSelector.appendChild(opt);
             });
 
-            populateMeetCheckboxPanel(sortedYears);
+            populateMeetCheckboxPanel(generateUniqueYearsList(true));
         }
 
         function populateMeetCheckboxPanel(years) {
@@ -5781,7 +5773,7 @@
             podiumContainer.innerHTML = '';
 
             if (selectedYears.length === 0) {
-                let defaultYears = generateUniqueYearsList().slice(0, 3);
+                let defaultYears = generateUniqueYearsList(true).slice(0, 3);
                 checkboxes.forEach(cb => {
                     if (defaultYears.includes(cb.value) && !cb.disabled) {
                         cb.checked = true;
@@ -6866,6 +6858,7 @@
         }
 
         // ── Track Records ────────────────────────────────────────────────
+        let indoorRecordsCache = { M: null, F: null };
         let trackRecordsCache = { M: null, F: null };
         let trackRecordsFetchPromise = { M: null, F: null };
 
@@ -7020,6 +7013,7 @@
             resultsLogPromise = null;
             xcAveragesCache = null;          xcAveragesFetchPromise = null;
             historyStatsCache = null;
+            indoorRecordsCache = { M: null, F: null };
             trackRecordsCache = { M: null, F: null };
             trackRecordsFetchPromise = { M: null, F: null };
             stateQualifiersCache = { M: null, F: null };
@@ -7029,7 +7023,8 @@
             // separately from the raw data above — clear that too, or a
             // tab would keep showing its old render even once the
             // underlying data was fresh.
-            navCache = { yearbyyear: { M: null, F: null, ALL: null }, alumni: { M: null, F: null, ALL: null }, accomplishments: { M: null, F: null, ALL: null }, trackrecords: { M: null, F: null, ALL: null }, statequalifiers: { M: null, F: null, ALL: null } };
+            trackChampsData = { M: null, F: null };
+            navCache = { yearbyyear: { M: null, F: null, ALL: null }, alumni: { M: null, F: null, ALL: null }, accomplishments: { M: null, F: null, ALL: null }, trackrecords: { M: null, F: null, ALL: null }, statequalifiers: { M: null, F: null, ALL: null }, trackchamps: { M: null, F: null, ALL: null } };
         }
 
         async function fetchLiveGoogleSheets(isManualClick = false) {
@@ -7185,6 +7180,7 @@
                     // refresh shows up immediately, instead of only taking
                     // effect the next time someone switches tabs.
                     if (isManualClick) {
+                        if (document.getElementById('recordsOverlay').classList.contains('open')) renderTrackHistoryTab();
                         const navBody = document.getElementById('navBody');
                         if (navBody) {
                             if (navCurrentTab === 'alumni') renderAlumniPage(navBody);
@@ -7381,7 +7377,7 @@
             }
         }
 
-        let navCache = { yearbyyear: { M: null, F: null, ALL: null }, alumni: { M: null, F: null, ALL: null }, accomplishments: { M: null, F: null, ALL: null }, trackrecords: { M: null, F: null, ALL: null }, statequalifiers: { M: null, F: null, ALL: null } };
+        let navCache = { yearbyyear: { M: null, F: null, ALL: null }, alumni: { M: null, F: null, ALL: null }, accomplishments: { M: null, F: null, ALL: null }, trackrecords: { M: null, F: null, ALL: null }, statequalifiers: { M: null, F: null, ALL: null }, trackchamps: { M: null, F: null, ALL: null } };
 
         // Delegated click handler for expandable cards rendered inside the
         // nav drawer (currently just the Collegiate Runners list). Attached
@@ -7776,8 +7772,6 @@
                 closeNavMenu();
             } else if (document.getElementById('recordsOverlay').classList.contains('open')) {
                 closeRecordsOverlay();
-            } else if (document.getElementById('stateQualifiersOverlay').classList.contains('open')) {
-                closeStateQualifiersOverlay();
             } else if (document.getElementById('afterPerryOverlay').classList.contains('open')) {
                 closeAfterPerryOverlay();
             } else if (document.getElementById('seasonBestsOverlay').classList.contains('open')) {
@@ -8742,13 +8736,18 @@
             document.body.style.overflow = '';
         }
 
-        function openRecordsOverlay() {
-            history.pushState({ overlay: 'records' }, '');
+        // Track History: one overlay, three tabs (Team Championships / Records / State Qualifiers).
+        let trackHistTab = 'champs';
+
+        function openRecordsOverlay(tab) {
+            if (tab) trackHistTab = tab;
+            if (!document.getElementById('recordsOverlay').classList.contains('open')) {
+                history.pushState({ overlay: 'records' }, '');
+            }
             document.getElementById('recordsOverlay').classList.add('open');
             document.documentElement.style.overflow = 'hidden';
             document.body.style.overflow = 'hidden';
-            document.getElementById('recordsHeaderTitle').textContent = trackRecordsPageTitle();
-            renderTrackRecordsPage(document.getElementById('recordsBody'));
+            renderTrackHistoryTab();
         }
 
         function closeRecordsOverlay() {
@@ -8757,19 +8756,24 @@
             document.body.style.overflow = '';
         }
 
-        function openStateQualifiersOverlay() {
-            history.pushState({ overlay: 'statequalifiers' }, '');
-            document.getElementById('stateQualifiersOverlay').classList.add('open');
-            document.documentElement.style.overflow = 'hidden';
-            document.body.style.overflow = 'hidden';
-            document.getElementById('stateQualifiersHeaderTitle').innerHTML = stateQualifiersPageTitle();
-            renderStateQualifiersPage(document.getElementById('stateQualifiersBody'));
+        // Old entry point, kept so any remaining link still works.
+        function openStateQualifiersOverlay() { openRecordsOverlay('statequalifiers'); }
+
+        function switchTrackTab(tab) {
+            trackHistTab = tab;
+            renderTrackHistoryTab();
         }
 
-        function closeStateQualifiersOverlay() {
-            document.getElementById('stateQualifiersOverlay').classList.remove('open');
-            document.documentElement.style.overflow = '';
-            document.body.style.overflow = '';
+        function renderTrackHistoryTab() {
+            document.getElementById('trackTabChamps').classList.toggle('active', trackHistTab === 'champs');
+            document.getElementById('trackTabRecords').classList.toggle('active', trackHistTab === 'records');
+            document.getElementById('trackTabStateQual').classList.toggle('active', trackHistTab === 'statequalifiers');
+            document.getElementById('recordsHeaderTitle').textContent = trackHistoryPageTitle();
+            const container = document.getElementById('recordsBody');
+            container.scrollTop = 0;
+            if (trackHistTab === 'champs') renderTrackChampsPage(container);
+            else if (trackHistTab === 'records') renderTrackRecordsPage(container);
+            else renderStateQualifiersPage(container);
         }
 
         // ── NEWS & UPDATES ───────────────────────────────────────────────
@@ -9264,18 +9268,11 @@
             return '🎓 Collegiate Runners';
         }
 
-        // Records tab title reflects the current Boys/Girls/All toggle.
-        function trackRecordsPageTitle() {
-            if (genderFilter === 'F') return '🏅 Girls Track Records';
-            if (genderFilter === 'M') return '🏅 Boys Track Records';
-            return '🏅 Track Records';
-        }
-
-        // State Qualifiers overlay title reflects the current Boys/Girls/All toggle.
-        function stateQualifiersPageTitle() {
-            if (genderFilter === 'F') return '🏅 Girls State Qualifiers';
-            if (genderFilter === 'M') return '🏅 Boys State Qualifiers';
-            return '🏅 State Qualifiers';
+        // Track History header title reflects the current Boys/Girls/All toggle.
+        function trackHistoryPageTitle() {
+            if (genderFilter === 'F') return '🏅 Girls Track History';
+            if (genderFilter === 'M') return '🏅 Boys Track History';
+            return '🏅 Track History';
         }
 
         function switchNavTab(tab) {
@@ -9914,6 +9911,65 @@
         }
 
         // ── Track Records ────────────────────────────────────────────────
+        // Indoor records: same sheet layout as outdoor plus a LOCATION column.
+        // A RECORD cell can hold extra lines (e.g. "State Champion '07"); the
+        // first line is the mark and the rest show as small notes.
+        async function getIndoorRecordsData(gender) {
+            if (indoorRecordsCache[gender]) return indoorRecordsCache[gender];
+            const url = gender === 'F' ? GIRLS_INDOOR_RECORDS_CSV_URL : BOYS_INDOOR_RECORDS_CSV_URL;
+            try {
+                const res = await fetch(cacheBustUrl(url));
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const rows = parseCSVText(await res.text());
+                if (rows.length < 2) return null;
+                const hd = rows[0].map(h => String(h).toLowerCase().trim());
+                const ix = (name, dflt) => { const i = hd.indexOf(name); return i === -1 ? dflt : i; };
+                const eI = ix('event',0), nI = ix('name',1), rI = ix('record',2), yI = ix('year',3), lI = ix('location',4);
+                const out = [];
+                for (let r = 1; r < rows.length; r++) {
+                    const row = rows[r];
+                    const event = ((row && row[eI]) || '').trim();
+                    if (!event) continue;
+                    const names = (row[nI] || '').split(/\r?\n/).map(n => n.trim().replace(/,$/, '').trim()).filter(Boolean);
+                    const lines = (row[rI] || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    out.push({ event, names, mark: lines[0] || '', notes: lines.slice(1),
+                               year: (row[yI] || '').trim(), loc: (row[lI] || '').trim() });
+                }
+                indoorRecordsCache[gender] = out;
+                return out;
+            } catch(e) {
+                console.error('Indoor records fetch error:', e);
+                return null;
+            }
+        }
+
+        async function buildIndoorRecordsTableHtml(gender) {
+            const records = await getIndoorRecordsData(gender);
+            if (!records || !records.length) return `<p style="text-align:center;padding:20px;color:var(--text-muted);font-weight:600;">No indoor records available yet.</p>`;
+            const rowsHtml = records.map(r => `
+                    <tr>
+                        <td class="col-record-event">${r.event}</td>
+                        <td class="col-record-holder">${r.names.map(n => `<span class="records-name-line">${n}</span>`).join('')}</td>
+                        <td class="col-record-mark">${r.mark}${r.notes.map(n => `<span class="records-mark-note">${n}</span>`).join('')}</td>
+                        <td class="col-record-year">${r.year}${r.loc ? `<span class="records-loc">${r.loc}</span>` : ''}</td>
+                    </tr>`).join('');
+            return `
+                <div class="records-table-wrapper">
+                    <table class="records-table">
+                        <thead><tr><th class="col-record-event">Event</th><th class="col-record-holder">Record Holder</th><th class="col-record-mark">Record</th><th class="col-record-year">Year</th></tr></thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </div>`;
+        }
+
+        // Outdoor table with the indoor table listed underneath it.
+        async function buildRecordsSectionHtml(gender) {
+            const [outdoor, indoor] = await Promise.all([buildTrackRecordsTableHtml(gender), buildIndoorRecordsTableHtml(gender)]);
+            // Track-oval icons: big for the outdoor 400m track, smaller for the indoor 200m track.
+            const oval = px => `<svg width="${px}" height="${Math.round(px*0.6)}" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true" style="flex-shrink:0;"><rect x="2" y="2" width="36" height="20" rx="10"/><rect x="11" y="9" width="18" height="6" rx="3" stroke-width="2"/></svg>`;
+            return `<div class="records-subhead">${oval(34)}<span>Outdoor Records</span></div>${outdoor}<div class="records-subhead">${oval(20)}<span>Indoor Records</span></div>${indoor}`;
+        }
+
         // Builds a simple records table for one program (boys or girls).
         // Relay rows show all 4 names stacked in the holder cell.
         async function buildTrackRecordsTableHtml(gender) {
@@ -9950,25 +10006,113 @@
             container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-muted);font-weight:600;">⏳ Loading track records…</p>';
             try {
                 let inner;
-                if (genderFilter === 'M') {
-                    inner = await buildTrackRecordsTableHtml('M');
-                } else if (genderFilter === 'F') {
-                    inner = await buildTrackRecordsTableHtml('F');
+                if (genderFilter === 'M' || genderFilter === 'F') {
+                    inner = await buildRecordsSectionHtml(genderFilter);
                 } else {
-                    const [boysHtml, girlsHtml] = await Promise.all([
-                        buildTrackRecordsTableHtml('M'),
-                        buildTrackRecordsTableHtml('F')
-                    ]);
+                    const [boysHtml, girlsHtml] = await Promise.all([buildRecordsSectionHtml('M'), buildRecordsSectionHtml('F')]);
                     inner = `<div class="accomp-gender-divider">🏆 Boys</div>${boysHtml}<div class="accomp-gender-divider">🏆 Girls</div>${girlsHtml}`;
                 }
-
-                const stateQualBtn = `<div class="filter-row records-link-row"><button class="action-btn" onclick="openStateQualifiersOverlay()" style="width:100%;">🏅 Track State Qualifiers</button></div>`;
-                inner = stateQualBtn + inner;
 
                 navCache.trackrecords[genderFilter] = inner;
                 container.innerHTML = inner;
             } catch(e) {
                 renderLoadError(container, 'track records', e);
+            }
+        }
+
+        // ── Track Team Championships ─────────────────────────────────────
+        // Pulled from the published "track championships" sheet: one sheet
+        // (tab) per program, one column per category, years listed down the
+        // column. Column headers are matched by keyword, so extra columns
+        // (e.g. "Regional Runner-Up", "State Champions") just work if added.
+        const TRACK_CHAMPS_CSV_URLS = {
+            M: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ31woFyEDlHsfDEglzhUA1_bpWTY7YahuwuH-DjTt4MkRlfBcLAhUU27CLbpFRpaBIEMQyS59RbypM/pub?output=csv',
+            F: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ31woFyEDlHsfDEglzhUA1_bpWTY7YahuwuH-DjTt4MkRlfBcLAhUU27CLbpFRpaBIEMQyS59RbypM/pub?gid=430655630&single=true&output=csv'
+        };
+
+        // [key, header test, title, colors, logo, logo height, faded (runner-up)]
+        const TRACK_CHAMP_SECTIONS = [
+            ['stateChamp',   /state.*champ/i,                 'State Champion',           '#166534','white',   'ohsaa.png', 40, false],
+            ['stateRunner',  /state.*runner/i,                'State Runner-up',          '#166534','white',   'ohsaa.png', 40, true],
+            ['stateQual',    /state.*qual/i,                  'State Qualifying Teams',   '#166534','white',   'ohsaa.png', 40, false],
+            ['regChamp',     /region.*champ/i,                'Regional Champion',        '#3730a3','#e0e7ff', 'ohsaa.png', 36, false],
+            ['regRunner',    /region.*runner/i,               'Regional Runner-up',       '#3730a3','#e0e7ff', 'ohsaa.png', 36, true],
+            ['distChamp',    /district.*champ/i,              'District Champion',        '#14532d','#bbf7d0', 'ohsaa.png', 28, false],
+            ['distRunner',   /district.*runner/i,             'District Runner-up',       '#14532d','#bbf7d0', 'ohsaa.png', 28, true],
+            ['sectChamp',    /sectional.*champ/i,             'Sectional Champion',       '#0f766e','#ccfbf1', 'ohsaa.png', 20, false],
+            ['sectRunner',   /sectional.*runner/i,            'Sectional Runner-up',      '#0f766e','#ccfbf1', 'ohsaa.png', 20, true],
+            ['fedChamp',     /(federal|fed).*champ/i,         'Federal League Champion',  '#991b1b','#fecaca', 'Federal_League_Transparent.png', 28, false],
+            ['fedRunner',    /(federal|fed).*runner/i,        'Federal League Runner-up', '#991b1b','#fecaca', 'Federal_League_Transparent.png', 28, true],
+            ['starkChamp',   /stark.*champ/i,                 'Stark County Champion',    '#1e3a5f','#bfdbfe', 'Stark_County_Track.png', 44, false],
+            ['starkRunner',  /stark.*runner/i,                'Stark County Runner-up',   '#1e3a5f','#bfdbfe', 'Stark_County_Track.png', 44, true]
+        ];
+        const TRACK_CHAMP_CHIP = { stateChamp:'accomp-state-chip', stateRunner:'accomp-state-chip', stateQual:'accomp-state-chip',
+            regChamp:'accomp-reg-chip', regRunner:'accomp-reg-chip', distChamp:'accomp-dist-chip', distRunner:'accomp-dist-chip',
+            sectChamp:'accomp-dist-chip', sectRunner:'accomp-dist-chip', fedChamp:'accomp-fed-chip', fedRunner:'accomp-fed-chip',
+            starkChamp:'accomp-stark-chip', starkRunner:'accomp-stark-chip' };
+
+        let trackChampsData = { M: null, F: null };
+
+        async function getTrackChampsData(gender) {
+            if (trackChampsData[gender]) return trackChampsData[gender];
+            const url = TRACK_CHAMPS_CSV_URLS[gender];
+            if (!url) return null;
+            const res = await fetch(cacheBustUrl(url));
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const rows = parseCSVText(await res.text());
+            const out = {};
+            if (rows.length) {
+                rows[0].forEach((h, col) => {
+                    const header = (h || '').trim();
+                    if (!header) return;
+                    const def = TRACK_CHAMP_SECTIONS.find(d => d[1].test(header));
+                    if (!def) return;
+                    const years = [];
+                    for (let r = 1; r < rows.length; r++) {
+                        const v = (rows[r][col] || '').trim();
+                        const m = v.match(/\d{4}/);
+                        if (m && !years.includes(m[0])) years.push(m[0]);
+                    }
+                    out[def[0]] = (out[def[0]] || []).concat(years);
+                });
+            }
+            trackChampsData[gender] = out;
+            return out;
+        }
+
+        async function buildTrackChampsHtml(gender) {
+            const EMPTY = `<p style="text-align:center;padding:20px;color:var(--text-muted);font-weight:600;">No team championship data added yet.</p>`;
+            const d = await getTrackChampsData(gender);
+            if (!d) return EMPTY;
+            let html = '';
+            TRACK_CHAMP_SECTIONS.forEach(([key,,title,bg,fg,img,h,faded]) => {
+                const years = (d[key] || []).slice().sort((a,b)=>a-b);
+                if (!years.length) return;
+                html += `<div class="accomp-section">
+                    <div class="accomp-section-title" style="background:${bg};color:${fg};${faded ? 'opacity:0.8;' : ''}">
+                        <img src="${img}" style="height:${h}px;width:auto;object-fit:contain;flex-shrink:0;${faded ? 'opacity:0.5;' : ''}"><span>${title}</span>
+                    </div>
+                    <div class="accomp-years">${years.map(y => `<span class="accomp-year-chip ${TRACK_CHAMP_CHIP[key]}">${y}</span>`).join('')}</div>
+                </div>`;
+            });
+            return html || EMPTY;
+        }
+
+        async function renderTrackChampsPage(container) {
+            if (navCache.trackchamps[genderFilter]) { container.innerHTML = navCache.trackchamps[genderFilter]; return; }
+            container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-muted);font-weight:600;">⏳ Loading team championships…</p>';
+            try {
+                let inner;
+                if (genderFilter === 'M' || genderFilter === 'F') {
+                    inner = await buildTrackChampsHtml(genderFilter);
+                } else {
+                    const [b, g] = await Promise.all([buildTrackChampsHtml('M'), buildTrackChampsHtml('F')]);
+                    inner = `<div class="accomp-gender-divider">🏆 Boys</div>${b}<div class="accomp-gender-divider">🏆 Girls</div>${g}`;
+                }
+                navCache.trackchamps[genderFilter] = inner;
+                container.innerHTML = inner;
+            } catch(e) {
+                renderLoadError(container, 'team championships', e);
             }
         }
 
