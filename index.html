@@ -499,6 +499,7 @@
         .program-snapshot-item { background: #f8fafc; border-radius: 8px; padding: 10px 8px; text-align: center; }
         .program-snapshot-value { font-size: 22px; font-weight: 800; color: var(--primary); line-height: 1.1; }
         .program-snapshot-label { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.4px; margin-top: 3px; }
+        .snapshot-wide { grid-column: span 2; }
         .program-snapshot-link { grid-column: span 2; cursor: pointer; display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 10px 12px; transition: background 0.15s; }
         .program-snapshot-link .program-snapshot-value { font-size: 18px; }
         .program-snapshot-link .card-chevron { width: 18px; height: 18px; transform: rotate(-90deg); }
@@ -10113,24 +10114,29 @@
                     if (pl >= 1 && pl <= (y >= 1999 ? 8 : y >= 1970 ? 6 : 5)) allOhio++;
                 }
             });
-            const item = (val, label, link) => `
-                <div class="program-snapshot-item${link ? ' program-snapshot-link' : ''}"${link ? ` onclick="switchTrackTab('statequalifiers')"` : ''}>
-                    <div><div class="program-snapshot-value">${val}</div><div class="program-snapshot-label">${label}</div></div>
-                    ${link ? '<svg class="card-chevron" viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>' : ''}
-                </div>`;
             const cnt = k => ((d && d[k]) || []).length;
-            let items = '';
+            const stats = [];
             if (recs.length) {
-                items += item(years.size, 'State Meet Appearances');
-                items += item(recs.length, 'State Events Qualified', true);
-                items += item(people.size, 'Athletes at State', true);
-                if (allOhio) items += item(allOhio, 'All-Ohio Finishes');
-                if (champs) items += item(champs, 'State Champions');
+                stats.push([years.size, 'State Meet Appearances']);
+                stats.push([recs.length, 'State Events Qualified']);
+                stats.push([people.size, 'Athletes at State']);
+                if (allOhio) stats.push([allOhio, 'All-Ohio Finishes']);
+                if (champs) stats.push([champs, 'State Champions']);
             }
             [['regChamp','Regional Championships'],['distChamp','District Championships'],['sectChamp','Sectional Championships'],
              ['fedChamp','Federal League Championships'],['starkChamp','Stark County Championships']].forEach(([k, label]) => {
-                if (cnt(k)) items += item(cnt(k), label);
+                if (cnt(k)) stats.push([cnt(k), label]);
             });
+            // Two boxes per row; if the count is odd the last box spans the full width (centered).
+            let items = stats.map(([val, label], i) => `
+                <div class="program-snapshot-item${stats.length % 2 && i === stats.length - 1 ? ' snapshot-wide' : ''}">
+                    <div class="program-snapshot-value">${val}</div><div class="program-snapshot-label">${label}</div>
+                </div>`).join('');
+            if (recs.length) items += `
+                <div class="program-snapshot-item program-snapshot-link" onclick="switchTrackTab('statequalifiers')">
+                    <div class="program-snapshot-value">🏅 View State Qualifiers</div>
+                    <svg class="card-chevron" viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+                </div>`;
             if (!items) return '';
             return `<div class="program-snapshot">
                 <div class="program-snapshot-title">📊 Program Snapshot</div>
