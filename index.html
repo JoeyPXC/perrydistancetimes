@@ -915,7 +915,8 @@
                      TRACK_HONORS_CSV_URL, YEAR_BY_YEAR_CSV_URL, GIRLS_YEAR_BY_YEAR_CSV_URL, HISTORY_DOC_URL,
                      BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_INDOOR_RECORDS_CSV_URL, GIRLS_INDOOR_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL,
                      GIRLS_STATE_QUALIFIERS_CSV_URL, COLLEGE_BOYS_CSV_URL, COLLEGE_GIRLS_CSV_URL, COLLEGE_LOGOS_CSV_URL,
-                     OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL].forEach(add);
+                     OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL,
+                     ...Object.values(TRACK_CHAMPS_CSV_URLS)].forEach(add);
                     // Past-season track tabs (the newest season in each set stays live)
                     HISTORICAL_EVENTS.forEach(h => { add(h.boysUrl); add(h.girlsUrl); });   // 2 mile / 2.5 mile: changes about once a year
                     [TRACK_HISTORY_CSV_URLS, GIRLS_TRACK_HISTORY_CSV_URLS].forEach(m => {
@@ -1328,7 +1329,7 @@
         </div>
         <div class="filter-container">
             <div class="filter-row" id="eventSelectorRow">
-                <select id="leaderboardEvent" class="leaderboard-select" onchange="renderLeaderboard()">
+                <select id="leaderboardEvent" class="leaderboard-select" onchange="populateSeasonYearDropdown(); renderLeaderboard()">
                     <option value="XC 5K">Cross Country 5K</option>
                     <option value="800m">800m Run</option>
                     <option value="1600m">1600m Run</option>
@@ -2303,6 +2304,7 @@
                 + (histOpts ? `<optgroup label="Other XC Distances">${histOpts}</optgroup>` : '');
             if (shown.some(d => d.key === prev) || HISTORICAL_EVENTS.some(d => d.key === prev)) sel.value = prev;
             else renderLeaderboard();
+            populateSeasonYearDropdown();
         }
 
         async function loadEventsSheet() {
@@ -2958,11 +2960,13 @@
         // xcOnly=true limits the list to XC 5K years (used by the Virtual Meet,
         // which is XC-only). The default scans every event so track seasons
         // before 1980 show up in the Calendar Year filter too.
-        function generateUniqueYearsList(xcOnly) {
+        // which: true = XC 5K only (Virtual Meet); an event name (e.g. '1600m') = just
+        // that event; anything else = every event.
+        function generateUniqueYearsList(which) {
             let yearSet = new Set();
             Object.values(athletes).forEach(athlete => {
                 if (!genderMatches(athlete)) return;
-                const evKeys = xcOnly ? ['XC 5K'] : Object.keys(athlete);
+                const evKeys = which === true ? ['XC 5K'] : (typeof which === 'string' && which) ? [which] : Object.keys(athlete);
                 evKeys.forEach(ev => {
                     const evData = athlete[ev];
                     if (!evData || typeof evData !== 'object') return;
@@ -2976,7 +2980,11 @@
         }
 
         function populateSeasonYearDropdown() {
-            let sortedYears = generateUniqueYearsList();
+            // Only list years that have marks for the event currently selected.
+            const evSel = document.getElementById('leaderboardEvent');
+            const prevYear = document.getElementById('leaderboardSeasonYear').value;
+            let sortedYears = generateUniqueYearsList(evSel && evSel.value);
+            if (!sortedYears.length) sortedYears = generateUniqueYearsList();   // e.g. the 2-mile XC events keep their data elsewhere
             const yearSelector = document.getElementById('leaderboardSeasonYear');
             yearSelector.innerHTML = '';
             
@@ -2991,6 +2999,7 @@
                 opt.innerText = yr + " Season";
                 yearSelector.appendChild(opt);
             });
+            if (prevYear && sortedYears.map(String).includes(String(prevYear))) yearSelector.value = prevYear;
 
             populateMeetCheckboxPanel(generateUniqueYearsList(true));
         }
