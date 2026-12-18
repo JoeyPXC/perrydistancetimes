@@ -8498,21 +8498,31 @@
                     const head = rows[0].map(h => h.trim().toLowerCase());
                     const col = n => head.indexOf(n);
                     const yes = v => String(v || '').trim().toUpperCase() === 'TRUE';
-                    // One 'team' column (or 'program', like the history sheet): Boys, Girls, or Boys & Girls
-                    const tcol = col('team') !== -1 ? col('team') : col('program');
-                    coachesHasGender = tcol !== -1;
-                    const teamOf = r => { const v = String(tcol === -1 ? '' : r[tcol] || '').toLowerCase();
+                    // Two layouts work:
+                    //  - New: the xc and track columns each hold Boys, Girls or Boys & Girls (blank = not coaching it).
+                    //  - Old: xc / track are TRUE/FALSE, with an optional 'team' (or 'program') column.
+                    const teamParse = v => { v = String(v || '').toLowerCase();
                         const both = /&|and|both/.test(v);
                         return { boys: both || /boys/.test(v), girls: both || /girls/.test(v) }; };
-                    coachesCache = rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => ({
-                        name: r[col('name')],
-                        xc: yes(r[col('xc')]),
-                        track: yes(r[col('track')]),
-                        boys: teamOf(r).boys,
-                        girls: teamOf(r).girls,
-                        position: (r[col('position')] || '').replace(/Asssistant/g, 'Assistant'),
-                        bio: r[col('bio')] || ''
-                    }));
+                    const tcol = col('team') !== -1 ? col('team') : col('program');
+                    const sportTeam = (v, r) => {
+                        const t = String(v || '').trim().toLowerCase();
+                        if (!t || t === 'false') return null;                                  // not coaching this sport
+                        if (t === 'true') return teamParse(tcol === -1 ? '' : r[tcol]);      // old layout
+                        return teamParse(t);
+                    };
+                    const hasTeamText = v => /boys|girls|both/i.test(String(v || ''));
+                    const dataRows = rows.slice(1).filter(r => (r[col('name')] || '').trim());
+                    coachesHasGender = tcol !== -1 || dataRows.some(r => hasTeamText(r[col('xc')]) || hasTeamText(r[col('track')]));
+                    coachesCache = dataRows.map(r => {
+                        const xt = sportTeam(r[col('xc')], r), tt = sportTeam(r[col('track')], r);
+                        return {
+                            name: r[col('name')],
+                            xc: !!xt, track: !!tt, xcTeam: xt, trackTeam: tt,
+                            position: (r[col('position')] || '').replace(/Asssistant/g, 'Assistant'),
+                            bio: r[col('bio')] || ''
+                        };
+                    });
                     return coachesCache;
                 } finally {
                     coachesFetchPromise = null;
@@ -8534,12 +8544,21 @@
             }
         }
 
+        // XC / TRACK tags, with Boys or Girls added when a coach works with just one team in that sport.
+        function coachTagsHtml(c) {
+            const label = t => (coachesHasGender && t && t.boys !== t.girls) ? (t.boys ? ' · BOYS' : ' · GIRLS') : '';
+            return (c.xc ? `<span class="coach-tag">XC${label(c.xcTeam)}</span>` : '') +
+                   (c.track ? `<span class="coach-tag track">TRACK${label(c.trackTeam)}</span>` : '');
+        }
         function renderCoaches() {
             if (coachView === 'history') { renderCoachHistory(); return; }
             const body = document.getElementById('coachesBody');
             if (!coachesCache) return;
-            const list = coachesCache.filter(c => (coachFilter === 'all' || c[coachFilter]) &&
-                (coachGender === 'ALL' || !coachesHasGender || (!c.boys && !c.girls) || (coachGender === 'M' ? c.boys : c.girls)));
+            // Does this coach's team for a sport match the Boys / Girls / All toggle?
+            const teamOk = t => !t || coachGender === 'ALL' || !coachesHasGender || (!t.boys && !t.girls) || (coachGender === 'M' ? t.boys : t.girls);
+            const list = coachesCache.filter(c =>
+                (coachFilter !== 'track' && c.xc && teamOk(c.xcTeam)) ||
+                (coachFilter !== 'xc' && c.track && teamOk(c.trackTeam)));
             if (!list.length) {
                 body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaches listed.</div>';
                 return;
@@ -8548,7 +8567,7 @@
                 body.innerHTML = list.map(c => `<div class="coach-card" style="padding:12px 14px;">
                     <h3 class="coach-name">${homeEsc(c.name)}</h3>
                     <div class="coach-pos">${homeEsc(c.position)}</div>
-                    <div class="coach-tags">${c.xc ? '<span class="coach-tag">XC</span>' : ''}${c.track ? '<span class="coach-tag track">TRACK</span>' : ''}</div>
+                    <div class="coach-tags">${coachTagsHtml(c)}</div>
                 </div>`).join('');
                 return;
             }
@@ -8559,7 +8578,7 @@
                 return `<div class="coach-card">
                     <h3 class="coach-name">${homeEsc(c.name)}</h3>
                     <div class="coach-pos">${homeEsc(c.position)}</div>
-                    <div class="coach-tags">${c.xc ? '<span class="coach-tag">XC</span>' : ''}${c.track ? '<span class="coach-tag track">TRACK</span>' : ''}</div>
+                    <div class="coach-tags">${coachTagsHtml(c)}</div>
                     ${paras ? `<div class="coach-bio ${long ? 'collapsed' : ''}" id="coachBio${i}">${paras}</div>` : ''}
                     ${long ? `<button class="coach-more" onclick="toggleCoachBio(${i}, this)">Read more</button>` : ''}
                 </div>`;
