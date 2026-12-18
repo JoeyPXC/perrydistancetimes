@@ -1252,6 +1252,16 @@
     </div>
 
     <!-- ── Track Records Overlay ─────────────────────────────────── -->
+    <!-- Data check (hidden: only reachable by adding ?audit=1 to the page address) -->
+    <div class="nav-overlay" id="auditOverlay">
+        <div class="nav-header">
+            <div class="nav-back-btn" onclick="closeAuditOverlay()">← 🏃</div>
+            <span class="nav-header-title">🔎 Data Check</span>
+            <button class="nav-close-btn" onclick="closeAuditOverlay()">✕ Close</button>
+        </div>
+        <div class="nav-body" id="auditBody"></div>
+    </div>
+
     <div class="nav-overlay" id="recordsOverlay">
         <div class="nav-header">
             <div class="nav-back-btn" title="Back to Leaderboards" onclick="closeRecordsOverlay()">← 🏃</div>
@@ -2892,14 +2902,19 @@
                     // include any entries not covered by the override, in default order
                     yearEntries.forEach(e => { if (!orderedEntries.includes(e)) orderedEntries.push(e); });
                 } else {
-                    // Default: just that year's fastest
-                    orderedEntries = [yearEntries.reduce((best, e) => (!best || e.seconds < best.seconds) ? e : best, null)];
+                    // Default: that year's best mark, plus anyone who tied it that year
+                    const yearBest = Math.min(...yearEntries.map(e => e.seconds));
+                    orderedEntries = yearEntries.filter(e => e.seconds === yearBest);
                 }
 
                 orderedEntries.forEach(candidate => {
                     if (candidate.seconds < currentBestSecs) {
                         progression.push(candidate);
                         currentBestSecs = candidate.seconds;
+                    } else if (candidate.seconds === currentBestSecs && progression.length &&
+                               !progression.some(e => e.seconds === candidate.seconds && e.name === candidate.name)) {
+                        // Tied the standing record (e.g. matching a high jump height)
+                        progression.push(Object.assign({}, candidate, { tie: true }));
                     }
                 });
             });
@@ -2926,13 +2941,20 @@
             }
 
             let html = '';
+            const currentSecs = progression[0].seconds;
             progression.forEach((entry, idx) => {
-                const isCurrent = idx === 0;
+                // Anyone at the standing mark (the record setter and those who tied it) is current.
+                const isCurrent = entry.seconds === currentSecs;
                 let tag;
-                if (isCurrent) {
+                if (entry.tie) {
+                    tag = isCurrent ? 'Tied Current Record' : `Tied the record in ${entry.year}`;
+                } else if (isCurrent) {
                     tag = 'Current Record';
                 } else {
-                    let heldUntil = progression[idx - 1].year;
+                    // held until the next newer entry that actually broke the mark (ties don't end a record)
+                    let next = null;
+                    for (let j = idx - 1; j >= 0; j--) { if (!progression[j].tie) { next = progression[j]; break; } }
+                    let heldUntil = next ? next.year : entry.year;
                     tag = entry.year === heldUntil
                         ? `Record in ${entry.year}`
                         : `Record ${entry.year}–${heldUntil}`;
@@ -6466,18 +6488,22 @@
                     // Compute all-time best from scratch for this event
                     let allTimeBest = null;
                     let allTimeSecs = Infinity;
+                    let allTimeHolders = [];   // everyone at the record mark (more than one if it's shared)
                     Object.values(athletes).forEach(a => {
                         if (genderMatches(a) && a[eventType] && a[eventType]['PR']) {
                             let s = cleanTimeToSeconds(a[eventType]['PR'], eventType);
                             if (s < allTimeSecs) {
                                 allTimeSecs = s;
                                 allTimeBest = a;
+                                allTimeHolders = [a];
+                            } else if (s === allTimeSecs) {
+                                allTimeHolders.push(a);
                             }
                         }
                     });
                     if (allTimeBest) {
                         document.getElementById('recordBannerLabel').textContent = '🏆 All-Time Program Record';
-                        document.getElementById('recordName').textContent = displayName(allTimeBest.name) + (allTimeBest.gradYear ? ` · '${String(allTimeBest.gradYear).slice(-2)}` : '');
+                        document.getElementById('recordName').textContent = allTimeHolders.map(a => displayName(a.name) + (a.gradYear ? ` · '${String(a.gradYear).slice(-2)}` : '')).join(' & ');
                         document.getElementById('recordTime').textContent = allTimeBest[eventType]['PR'].split('(')[0].trim();
                     }
                     // Show season best as a second strip above the table
@@ -6504,7 +6530,9 @@
                     let oldSeasonBest = document.getElementById('seasonBestStrip');
                     if (oldSeasonBest) oldSeasonBest.remove();
                     document.getElementById('recordBannerLabel').textContent = '🏆 All-Time Program Record';
-                    document.getElementById('recordName').textContent = displayName(list[0].name) + (list[0].gradYear ? ` · '${String(list[0].gradYear).slice(-2)}` : '');
+                    const topSecs = cleanTimeToSeconds(list[0].calculatedDisplayTime, eventType);
+                    const topHolders = list.filter(a => cleanTimeToSeconds(a.calculatedDisplayTime, eventType) === topSecs);
+                    document.getElementById('recordName').textContent = topHolders.map(a => displayName(a.name) + (a.gradYear ? ` · '${String(a.gradYear).slice(-2)}` : '')).join(' & ');
                     document.getElementById('recordTime').textContent = list[0].calculatedDisplayTime.split('(')[0].trim();
                 }
             }
@@ -8784,6 +8812,63 @@
             if (trackHistTab === 'champs') renderTrackChampsPage(container);
             else if (trackHistTab === 'records') renderTrackRecordsPage(container);
             else renderStateQualifiersPage(container);
+        }
+
+        // ── DATA CHECK (add ?audit=1 to the address to show the button) ─────
+        // Lists athletes whose first name or class year is missing so they can be looked up.
+        function auditProblems() {
+            const first = [], grade = [];
+            Object.values(athletes).forEach(a => {
+                if (!a || !a.name) return;
+                const evs = Object.keys(a).filter(k => a[k] && typeof a[k] === 'object' && !Array.isArray(a[k]));
+                const years = new Set();
+                evs.forEach(ev => ['9th','10th','11th','12th'].forEach(g => {
+                    const y = extractYearFromTimeValue(a[ev][g]); if (y) years.add(y);
+                }));
+                const info = { name: a.name, gender: a.gender === 'F' ? 'Girls' : 'Boys', events: evs.join(', '),
+                               years: [...years].sort().join(', ') };
+                const parts = a.name.replace(/\b(jr|sr|ii|iii|iv)\.?$/i, '').trim().split(/\s+/);
+                const initialFirst = parts.length > 1 && /^[A-Za-z]\.?$/.test(parts[0]);
+                if (parts.length < 2 || initialFirst || /[?,]/.test(a.name)) first.push(info);
+                if (!a.gradYear) grade.push(info);
+            });
+            const by = (x, y) => x.name.localeCompare(y.name);
+            return { first: first.sort(by), grade: grade.sort(by) };
+        }
+
+        function openAuditOverlay() {
+            const { first, grade } = auditProblems();
+            const table = (list) => list.length ? `
+                <div class="records-table-wrapper"><table class="records-table">
+                    <thead><tr><th class="col-record-holder">Name</th><th class="col-record-event">Program</th><th class="col-record-mark">Events</th><th class="col-record-year">Years seen</th></tr></thead>
+                    <tbody>${list.map(i => `<tr><td class="col-record-holder">${apEsc(i.name)}</td><td class="col-record-event">${i.gender}</td><td class="col-record-mark" style="white-space:normal;">${apEsc(i.events)}</td><td class="col-record-year">${apEsc(i.years) || '—'}</td></tr>`).join('')}</tbody>
+                </table></div>` : '<p style="padding:12px;color:var(--text-muted);font-weight:600;">None found 🎉</p>';
+            document.getElementById('auditBody').innerHTML = `
+                <div class="filter-row"><button class="action-btn" style="width:100%;" onclick="copyAuditList()">📋 Copy both lists</button></div>
+                <div class="records-subhead">Missing or incomplete first name (${first.length})</div>${table(first)}
+                <div class="records-subhead">No class year / grade found (${grade.length})</div>${table(grade)}
+                <p style="font-size:10px;color:var(--text-muted);margin:10px 2px;">Class year comes from the years in parentheses on each grade column. "Years seen" shows the seasons that were found, which helps with looking the athlete up.</p>`;
+            document.getElementById('auditOverlay').classList.add('open');
+            document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden';
+        }
+        function closeAuditOverlay() {
+            document.getElementById('auditOverlay').classList.remove('open');
+            document.documentElement.style.overflow = ''; document.body.style.overflow = '';
+        }
+        function copyAuditList() {
+            const { first, grade } = auditProblems();
+            const fmt = l => l.map(i => [i.name, i.gender, i.events, i.years].join('\t')).join('\n');
+            const text = 'MISSING FIRST NAME\n' + fmt(first) + '\n\nNO CLASS YEAR\n' + fmt(grade);
+            (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
+                () => alert('Copied.'), () => alert('Copy failed. Select the tables and copy by hand.'));
+        }
+        if (/[?&]audit=1\b/.test(location.search)) {
+            window.addEventListener('DOMContentLoaded', () => {
+                const b = document.createElement('button');
+                b.textContent = '🔎 Data Check'; b.className = 'action-btn';
+                b.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:50;';
+                b.onclick = openAuditOverlay; document.body.appendChild(b);
+            });
         }
 
         // ── NEWS & UPDATES ───────────────────────────────────────────────
