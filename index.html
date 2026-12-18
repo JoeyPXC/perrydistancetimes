@@ -546,6 +546,10 @@
         .news-sport-toggle { display:flex; border:2px solid var(--border); border-radius:8px; overflow:hidden; flex-shrink:0; }
         .news-sport-btn { padding:7px 12px; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.3px; border:none; background:var(--card-bg); color:var(--text-muted); cursor:pointer; }
         .news-sport-btn.active { background:var(--primary); color:var(--accent); }
+        .coach-sport-btn { padding:7px 12px; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.3px; border:none; background:var(--card-bg); color:var(--text-muted); cursor:pointer; }
+        .coach-sport-btn.active { background:var(--primary); color:var(--accent); }
+        .coach-gender-btn { padding:7px 12px; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.3px; border:none; background:var(--card-bg); color:var(--text-muted); cursor:pointer; }
+        .coach-gender-btn.active { background:var(--primary); color:var(--accent); }
         .news-search-box { flex:1; min-width:140px; display:flex; align-items:center; gap:6px; background:var(--card-bg); border:2px solid var(--border); border-radius:8px; padding:0 10px; height:34px; }
         .news-search-box svg { width:15px; height:15px; fill:var(--text-muted); flex-shrink:0; }
         .news-search-box input { border:none; background:none; outline:none; font-size:13px; color:var(--text); width:100%; height:100%; }
@@ -1179,10 +1183,17 @@
             <button class="nav-tab active" id="coachViewCurrent" onclick="switchCoachView('current')">👥 Current Staff</button>
             <button class="nav-tab" id="coachViewHistory" onclick="switchCoachView('history')">📜 Coaching History</button>
         </div>
-        <div style="display:flex;border-bottom:2px solid var(--border);background:var(--bg);">
-            <button class="nav-tab active" id="coachTabAll" onclick="switchCoachTab('all')">All</button>
-            <button class="nav-tab" id="coachTabXC" onclick="switchCoachTab('xc')">Cross Country</button>
-            <button class="nav-tab" id="coachTabTrack" onclick="switchCoachTab('track')">Track</button>
+        <div class="news-filter-row">
+            <div class="news-sport-toggle">
+                <button class="coach-sport-btn active" data-sport="all" onclick="switchCoachTab('all')">All</button>
+                <button class="coach-sport-btn" data-sport="xc" onclick="switchCoachTab('xc')">XC</button>
+                <button class="coach-sport-btn" data-sport="track" onclick="switchCoachTab('track')">Track</button>
+            </div>
+            <div class="news-sport-toggle" id="coachGenderToggle" style="display:none;">
+                <button class="coach-gender-btn active" data-gender="ALL" onclick="switchCoachGender('ALL')">All</button>
+                <button class="coach-gender-btn" data-gender="M" onclick="switchCoachGender('M')">Boys</button>
+                <button class="coach-gender-btn" data-gender="F" onclick="switchCoachGender('F')">Girls</button>
+            </div>
         </div>
         <div class="nav-body" id="coachesBody"></div>
     </div>
@@ -8454,6 +8465,8 @@
         function openCoachesOverlay(showBios = false) {
             coachesShowBios = showBios === true;
             coachView = 'current';
+            coachGender = 'ALL';
+            syncCoachGenderToggle();
             document.getElementById('coachViewCurrent').classList.add('active');
             document.getElementById('coachViewHistory').classList.remove('active');
             history.pushState({ overlay: 'coaches' }, '');
@@ -8467,9 +8480,7 @@
 
         function switchCoachTab(f) {
             coachFilter = f;
-            document.getElementById('coachTabAll').classList.toggle('active', f === 'all');
-            document.getElementById('coachTabXC').classList.toggle('active', f === 'xc');
-            document.getElementById('coachTabTrack').classList.toggle('active', f === 'track');
+            document.querySelectorAll('.coach-sport-btn').forEach(b => b.classList.toggle('active', b.dataset.sport === f));
             renderCoaches();
         }
 
@@ -8487,10 +8498,18 @@
                     const head = rows[0].map(h => h.trim().toLowerCase());
                     const col = n => head.indexOf(n);
                     const yes = v => String(v || '').trim().toUpperCase() === 'TRUE';
+                    // One 'team' column (or 'program', like the history sheet): Boys, Girls, or Boys & Girls
+                    const tcol = col('team') !== -1 ? col('team') : col('program');
+                    coachesHasGender = tcol !== -1;
+                    const teamOf = r => { const v = String(tcol === -1 ? '' : r[tcol] || '').toLowerCase();
+                        const both = /&|and|both/.test(v);
+                        return { boys: both || /boys/.test(v), girls: both || /girls/.test(v) }; };
                     coachesCache = rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => ({
                         name: r[col('name')],
                         xc: yes(r[col('xc')]),
                         track: yes(r[col('track')]),
+                        boys: teamOf(r).boys,
+                        girls: teamOf(r).girls,
                         position: (r[col('position')] || '').replace(/Asssistant/g, 'Assistant'),
                         bio: r[col('bio')] || ''
                     }));
@@ -8508,6 +8527,7 @@
             body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Loading coaches…</div>';
             try {
                 await fetchCoaches();
+                syncCoachGenderToggle();
                 renderCoaches();
             } catch (e) {
                 body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Couldn\'t load the coaches right now. Check your connection and try again.</div>';
@@ -8518,7 +8538,8 @@
             if (coachView === 'history') { renderCoachHistory(); return; }
             const body = document.getElementById('coachesBody');
             if (!coachesCache) return;
-            const list = coachesCache.filter(c => coachFilter === 'all' || c[coachFilter]);
+            const list = coachesCache.filter(c => (coachFilter === 'all' || c[coachFilter]) &&
+                (coachGender === 'ALL' || !coachesHasGender || (!c.boys && !c.girls) || (coachGender === 'M' ? c.boys : c.girls)));
             if (!list.length) {
                 body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaches listed.</div>';
                 return;
@@ -8553,11 +8574,25 @@
         const COACH_HISTORY_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNohT8CNBbk_cDKDKQlNZGn3hhR0GakVZzAIptnvJTdeynLlZJYCV0CNsNxLefHJ0LmwffQYOqGwFZ/pub?gid=1061058147&single=true&output=csv";
         let coachHistoryCache = null, coachHistoryPromise = null;
         let coachView = 'current';
+        let coachGender = 'ALL';   // Boys / Girls / All
+        let coachesHasGender = false;   // true once the Current Staff sheet has a 'team' column
+
+        function syncCoachGenderToggle() {
+            const t = document.getElementById('coachGenderToggle');
+            if (t) t.style.display = (coachView === 'history' || coachesHasGender) ? 'flex' : 'none';
+            document.querySelectorAll('.coach-gender-btn').forEach(b => b.classList.toggle('active', b.dataset.gender === coachGender));
+        }
+        function switchCoachGender(g) {
+            coachGender = g;
+            syncCoachGenderToggle();
+            if (coachView === 'history') renderCoachHistory(); else renderCoaches();
+        }
 
         function switchCoachView(v) {
             coachView = v;
             document.getElementById('coachViewCurrent').classList.toggle('active', v === 'current');
             document.getElementById('coachViewHistory').classList.toggle('active', v === 'history');
+            syncCoachGenderToggle();
             if (v === 'history') renderCoachHistory();
             else if (coachesCache) renderCoaches();
             else loadCoaches();
@@ -8653,7 +8688,7 @@
             return out;
         }
 
-        async function buildCoachHistorySection(sport, rows, progCache) {
+        function buildCoachHistorySection(sport, rows, jobs) {
             const list = rows.filter(r => r.sport === sport);
             if (!list.length) return '';
             const heads = list.filter(r => r.role === 'head');
@@ -8671,21 +8706,16 @@
 
             let html = `<div class="accomp-gender-divider">${sport === 'xc' ? 'Cross Country' : 'Track'}</div>`;
             html += `<div class="records-subhead">Head coaches</div>`;
-            for (const p of people) {
-                const totals = {};
-                for (const r of p.st) {
-                    const c = await coachStretchCredits(r, progCache);
-                    Object.keys(c).forEach(k => { totals[k] = (totals[k] || 0) + c[k]; });
-                }
+            people.forEach((p, i) => {
+                const id = `coachcredit-${sport}-${i}`;
+                jobs.push({ id, stretches: p.st });
                 const lines = p.st.map(r => `<div>${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
-                const one = (n, label) => n === 1 ? label.replace('titles', 'title').replace('appearances', 'appearance').replace('qualifiers', 'qualifier').replace('finishes', 'finish').replace('records', 'record') : label;
-                const chips = Object.keys(totals).map(k => `<span class="coach-tag">${totals[k]} ${homeEsc(one(totals[k], k))}</span>`).join('');
                 html += `<div class="coach-card" style="padding:12px 14px;">
                     <h3 class="coach-name">${homeEsc(p.name)}</h3>
                     <div class="coach-pos">${lines}</div>
-                    ${chips ? `<div class="coach-tags" style="flex-wrap:wrap;">${chips}</div>` : ''}
+                    <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span style="font-size:11px;color:var(--text-muted);">Counting…</span></div>
                 </div>`;
-            }
+            });
             if (others.length) {
                 const sorted = others.slice().sort((a, b) => (b.start ?? -1) - (a.start ?? -1));
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
@@ -8697,7 +8727,24 @@
             return html;
         }
 
+        let coachHistoryToken = 0;
+
+        // Works out one coach's credit tags and fills them into their card.
+        async function fillCoachCredits(job, progCache) {
+            const totals = {};
+            for (const r of job.stretches) {
+                const only = coachGender === 'ALL' ? r : Object.assign({}, r, { genders: [coachGender] });
+                const c = await coachStretchCredits(only, progCache);
+                Object.keys(c).forEach(k => { totals[k] = (totals[k] || 0) + c[k]; });
+            }
+            const el = document.getElementById(job.id);
+            if (!el) return;
+            const one = (n, label) => n === 1 ? label.replace('titles', 'title').replace('appearances', 'appearance').replace('qualifiers', 'qualifier').replace('finishes', 'finish').replace('records', 'record') : label;
+            el.innerHTML = Object.keys(totals).map(k => `<span class="coach-tag">${totals[k]} ${homeEsc(one(totals[k], k))}</span>`).join('');
+        }
+
         async function renderCoachHistory() {
+            const token = ++coachHistoryToken;
             const body = document.getElementById('coachesBody');
             body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Loading coaching history…</div>';
             let rows;
@@ -8706,19 +8753,28 @@
                 body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Couldn\'t load the coaching history right now. Check your connection and try again.</div>';
                 return;
             }
+            if (token !== coachHistoryToken || coachView !== 'history') return;
+
+            // Show the list right away; the title/record tags fill in afterwards.
+            const sports = coachFilter === 'xc' ? ['xc'] : coachFilter === 'track' ? ['track'] : ['track', 'xc'];
+            const shown = coachGender === 'ALL' ? rows : rows.filter(r => r.genders.includes(coachGender));
+            const jobs = [];
+            let html = '';
+            sports.forEach(sp => { html += buildCoachHistorySection(sp, shown, jobs); });
+            body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
+                `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
+
             // Record counts need every event's marks, which load on demand.
             try {
                 const todo = EVENT_DEFS.filter(d => !d.builtin && eventIsShown(d) && (d.boysUrl || d.girlsUrl) && !isEventLoaded(d.key));
                 if (todo.length) await Promise.all(todo.map(loadExtraEvent));
             } catch (e) {}
-            if (coachView !== 'history') return;
-            const sports = coachFilter === 'xc' ? ['xc'] : coachFilter === 'track' ? ['track'] : ['track', 'xc'];
             const progCache = {};
-            let html = '';
-            for (const sp of sports) html += await buildCoachHistorySection(sp, rows, progCache);
-            if (coachView !== 'history') return;
-            body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
-                `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
+            for (const job of jobs) {
+                if (token !== coachHistoryToken || coachView !== 'history') return;
+                try { await fillCoachCredits(job, progCache); }
+                catch (e) { const el = document.getElementById(job.id); if (el) el.innerHTML = ''; }
+            }
         }
 
         function toggleCoachBio(i, btn) {
