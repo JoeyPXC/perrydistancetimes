@@ -8679,11 +8679,12 @@
             for (const g of r.genders) {
                 if (r.sport === 'xc') {
                     const d = g === 'F'
-                        ? { st: girlsStateTeams, dist: girlsDistChamp, fed: girlsFedChamp, stark: girlsStarkChamp, ind: girlsIndState }
-                        : { st: stateTeams, dist: distChamp, fed: fedChamp, stark: starkChamp, ind: indState };
+                        ? { reg: girlsRegQual, st: girlsStateTeams, dist: girlsDistChamp, fed: girlsFedChamp, stark: girlsStarkChamp, ind: girlsIndState }
+                        : { reg: regQual, st: stateTeams, dist: distChamp, fed: fedChamp, stark: starkChamp, ind: indState };
                     add('Stark County titles', countIn(d.stark));
                     add('Federal League titles', countIn(d.fed));
                     add('District titles', countIn(d.dist));
+                    add('Regional team qualifications', countIn(d.reg));
                     add('State team appearances', countIn(d.st));
                     add('Individual state qualifiers', d.ind.filter(a => a.years.some(inRange)).length);
                     add('All-Ohio finishes', d.ind.reduce((n, a) => n + (a.starred || []).filter(inRange).length, 0));
@@ -8758,7 +8759,7 @@
             }
             const el = document.getElementById(job.id);
             if (!el) return;
-            const one = (n, label) => n === 1 ? label.replace('titles', 'title').replace('appearances', 'appearance').replace('qualifiers', 'qualifier').replace('finishes', 'finish').replace('records', 'record') : label;
+            const one = (n, label) => n === 1 ? label.replace('titles', 'title').replace('appearances', 'appearance').replace('qualifiers', 'qualifier').replace('qualifications', 'qualification').replace('finishes', 'finish').replace('records', 'record') : label;
             el.innerHTML = Object.keys(totals).map(k => `<span class="coach-tag">${totals[k]} ${homeEsc(one(totals[k], k))}</span>`).join('');
         }
 
