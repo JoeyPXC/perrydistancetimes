@@ -917,7 +917,7 @@
                      BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_INDOOR_RECORDS_CSV_URL, GIRLS_INDOOR_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL,
                      GIRLS_STATE_QUALIFIERS_CSV_URL, COLLEGE_BOYS_CSV_URL, COLLEGE_GIRLS_CSV_URL, COLLEGE_LOGOS_CSV_URL,
                      OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL,
-                     ...Object.values(TRACK_CHAMPS_CSV_URLS)].forEach(add);
+                     ...Object.values(TRACK_CHAMPS_CSV_URLS), COACH_HISTORY_CSV_URL].forEach(add);
                     // Past-season track tabs (the newest season in each set stays live)
                     HISTORICAL_EVENTS.forEach(h => { add(h.boysUrl); add(h.girlsUrl); });   // 2 mile / 2.5 mile: changes about once a year
                     [TRACK_HISTORY_CSV_URLS, GIRLS_TRACK_HISTORY_CSV_URLS].forEach(m => {
@@ -1174,6 +1174,10 @@
             <div class="nav-back-btn" onclick="closeCoachesOverlay()">← 🏃</div>
             <span class="nav-header-title">👥 Coaches</span>
             <button class="nav-close-btn" onclick="closeCoachesOverlay()">✕ Close</button>
+        </div>
+        <div style="display:flex;border-bottom:2px solid var(--border);background:var(--bg);">
+            <button class="nav-tab active" id="coachViewCurrent" onclick="switchCoachView('current')">👥 Current Staff</button>
+            <button class="nav-tab" id="coachViewHistory" onclick="switchCoachView('history')">📜 Coaching History</button>
         </div>
         <div style="display:flex;border-bottom:2px solid var(--border);background:var(--bg);">
             <button class="nav-tab active" id="coachTabAll" onclick="switchCoachTab('all')">All</button>
@@ -2848,11 +2852,11 @@
             // Add more years/names as needed
         };
 
-        function computeRecordProgression(eventType) {
+        function computeRecordProgression(eventType, genderOverride) {
             // Gather every grade-level performance with a year stamp
             let entries = [];
             Object.values(athletes).forEach(athlete => {
-                if (!genderMatches(athlete)) return;
+                if (genderOverride ? athlete.gender !== genderOverride : !genderMatches(athlete)) return;
                 if (!athlete[eventType]) return;
                 ['9th', '10th', '11th', '12th'].forEach(grade => {
                     let raw = athlete[eventType][grade];
@@ -7041,6 +7045,7 @@
         // clears every one of those caches (cache + its in-flight-request
         // dedup promise) so a manual sync actually re-fetches everything.
         function clearSecondaryDataCaches() {
+            coachHistoryCache = null;        coachHistoryPromise = null;
             trackHistoryCache = null;        trackHistoryFetchPromise = null;
             xcHistoryCache = null;           xcHistoryFetchPromise = null;
             athleteVideosCache = null;       athleteVideosFetchPromise = null;
@@ -8448,6 +8453,9 @@
 
         function openCoachesOverlay(showBios = false) {
             coachesShowBios = showBios === true;
+            coachView = 'current';
+            document.getElementById('coachViewCurrent').classList.add('active');
+            document.getElementById('coachViewHistory').classList.remove('active');
             history.pushState({ overlay: 'coaches' }, '');
             document.getElementById('coachesOverlay').classList.add('open');
             loadCoaches();
@@ -8507,6 +8515,7 @@
         }
 
         function renderCoaches() {
+            if (coachView === 'history') { renderCoachHistory(); return; }
             const body = document.getElementById('coachesBody');
             if (!coachesCache) return;
             const list = coachesCache.filter(c => coachFilter === 'all' || c[coachFilter]);
@@ -8534,6 +8543,182 @@
                     ${long ? `<button class="coach-more" onclick="toggleCoachBio(${i}, this)">Read more</button>` : ''}
                 </div>`;
             }).join('');
+        }
+
+        // ── Coaching History (second view on the hidden Coaches page) ────
+        // Reads the published "coach history" sheet: Name, Program, Role,
+        // Start Year, End Year, Specialty, Confidence, Notes. Head coaches get
+        // a card with their years and what the program did in those years;
+        // assistants are listed under "Known assistants".
+        const COACH_HISTORY_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNohT8CNBbk_cDKDKQlNZGn3hhR0GakVZzAIptnvJTdeynLlZJYCV0CNsNxLefHJ0LmwffQYOqGwFZ/pub?gid=1061058147&single=true&output=csv";
+        let coachHistoryCache = null, coachHistoryPromise = null;
+        let coachView = 'current';
+
+        function switchCoachView(v) {
+            coachView = v;
+            document.getElementById('coachViewCurrent').classList.toggle('active', v === 'current');
+            document.getElementById('coachViewHistory').classList.toggle('active', v === 'history');
+            if (v === 'history') renderCoachHistory();
+            else if (coachesCache) renderCoaches();
+            else loadCoaches();
+        }
+
+        function fetchCoachHistory() {
+            if (coachHistoryCache) return Promise.resolve(coachHistoryCache);
+            if (coachHistoryPromise) return coachHistoryPromise;
+            coachHistoryPromise = (async () => {
+                try {
+                    const res = await fetch(cacheBustUrl(COACH_HISTORY_CSV_URL));
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    const rows = parseCSVText(await res.text());
+                    const head = rows[0].map(h => h.trim().toLowerCase());
+                    const col = n => head.indexOf(n);
+                    const yr = v => { const n = parseInt(v, 10); return isFinite(n) ? n : null; };
+                    coachHistoryCache = rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => {
+                        const program = (r[col('program')] || '').trim();
+                        const role = (r[col('role')] || '').trim();
+                        return {
+                            name: r[col('name')].trim(),
+                            program,
+                            sport: /xc/i.test(program) ? 'xc' : 'track',
+                            genders: /boys\s*&\s*girls/i.test(program) ? ['M', 'F'] : /girls/i.test(program) ? ['F'] : /boys/i.test(program) ? ['M'] : [],
+                            role: /head/i.test(role) ? 'head' : /assist/i.test(role) ? 'assistant' : 'unknown',
+                            start: yr(r[col('start year')]),
+                            end: yr(r[col('end year')]),
+                            specialty: (r[col('specialty (optional)')] || '').trim(),
+                            confidence: (r[col('confidence')] || '').trim(),
+                            notes: (r[col('notes / source')] || '').trim()
+                        };
+                    });
+                    return coachHistoryCache;
+                } finally {
+                    coachHistoryPromise = null;
+                }
+            })();
+            return coachHistoryPromise;
+        }
+
+        function coachProgramLabel(genders) {
+            return genders.length === 2 ? 'Boys & Girls' : genders[0] === 'F' ? 'Girls' : genders[0] === 'M' ? 'Boys' : '';
+        }
+        function coachYearsLabel(r) {
+            if (r.start && r.end) return (r.start === r.end ? `${r.start}` : `${r.start}–${r.end}`) + ` (${r.end - r.start + 1} season${r.end === r.start ? '' : 's'})`;
+            if (r.start) return `${r.start}–present`;
+            if (r.end) return `through ${r.end}`;
+            return 'years unknown';
+        }
+
+        // Counts what the program did during one coaching stretch.
+        // progCache holds record progressions so each event is only worked out once.
+        async function coachStretchCredits(r, progCache) {
+            const out = {};
+            const add = (label, n) => { if (n > 0) out[label] = (out[label] || 0) + n; };
+            if (!r.start || !r.genders.length) return out;
+            const s = r.start, e = r.end || new Date().getFullYear();
+            const inRange = y => { y = parseInt(y, 10); return y >= s && y <= e; };
+            const countIn = arr => (arr || []).filter(inRange).length;
+            const recordsFor = (ev, g) => {
+                const k = ev + '|' + g;
+                if (!progCache[k]) progCache[k] = computeRecordProgression(ev, g);
+                return progCache[k].filter(x => !x.tie && x.year >= s && x.year <= e).length;
+            };
+            for (const g of r.genders) {
+                if (r.sport === 'xc') {
+                    const d = g === 'F'
+                        ? { st: girlsStateTeams, dist: girlsDistChamp, fed: girlsFedChamp, stark: girlsStarkChamp, ind: girlsIndState }
+                        : { st: stateTeams, dist: distChamp, fed: fedChamp, stark: starkChamp, ind: indState };
+                    add('Stark County titles', countIn(d.stark));
+                    add('Federal League titles', countIn(d.fed));
+                    add('District titles', countIn(d.dist));
+                    add('State team appearances', countIn(d.st));
+                    add('Individual state qualifiers', d.ind.filter(a => a.years.some(inRange)).length);
+                    add('All-Ohio finishes', d.ind.reduce((n, a) => n + (a.starred || []).filter(inRange).length, 0));
+                    add('School records', recordsFor('XC 5K', g));
+                } else {
+                    let ch = null, recs = [];
+                    try { ch = await getTrackChampsData(g); } catch (err) {}
+                    try { recs = (await getStateQualifiersData(g)) || []; } catch (err) {}
+                    if (ch) {
+                        add('State titles', countIn(ch.stateChamp));
+                        add('Regional titles', countIn(ch.regChamp));
+                        add('District titles', countIn(ch.distChamp));
+                        add('Sectional titles', countIn(ch.sectChamp));
+                        add('Federal League titles', countIn(ch.fedChamp));
+                        add('Stark County titles', countIn(ch.starkChamp));
+                    }
+                    add('State meet appearances', new Set(recs.map(x => parseInt(x.year, 10)).filter(inRange)).size);
+                    EVENT_DEFS.filter(d => d.key !== 'XC 5K' && eventIsShown(d)).forEach(d => add('School records', recordsFor(d.key, g)));
+                }
+            }
+            return out;
+        }
+
+        async function buildCoachHistorySection(sport, rows, progCache) {
+            const list = rows.filter(r => r.sport === sport);
+            if (!list.length) return '';
+            const heads = list.filter(r => r.role === 'head');
+            const others = list.filter(r => r.role !== 'head');
+            const unsure = r => /unsure/i.test(r.confidence) ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : '';
+
+            // One card per head coach, all of their stretches together
+            const byName = {};
+            heads.forEach(r => { (byName[r.name] = byName[r.name] || []).push(r); });
+            const people = Object.keys(byName).map(name => {
+                const st = byName[name].slice().sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999));
+                const latest = Math.max(...st.map(r => r.start ? (r.end || 9999) : -1));
+                return { name, st, latest };
+            }).sort((a, b) => b.latest - a.latest);
+
+            let html = `<div class="accomp-gender-divider">${sport === 'xc' ? 'Cross Country' : 'Track'}</div>`;
+            html += `<div class="records-subhead">Head coaches</div>`;
+            for (const p of people) {
+                const totals = {};
+                for (const r of p.st) {
+                    const c = await coachStretchCredits(r, progCache);
+                    Object.keys(c).forEach(k => { totals[k] = (totals[k] || 0) + c[k]; });
+                }
+                const lines = p.st.map(r => `<div>${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
+                const one = (n, label) => n === 1 ? label.replace('titles', 'title').replace('appearances', 'appearance').replace('qualifiers', 'qualifier').replace('finishes', 'finish').replace('records', 'record') : label;
+                const chips = Object.keys(totals).map(k => `<span class="coach-tag">${totals[k]} ${homeEsc(one(totals[k], k))}</span>`).join('');
+                html += `<div class="coach-card" style="padding:12px 14px;">
+                    <h3 class="coach-name">${homeEsc(p.name)}</h3>
+                    <div class="coach-pos">${lines}</div>
+                    ${chips ? `<div class="coach-tags" style="flex-wrap:wrap;">${chips}</div>` : ''}
+                </div>`;
+            }
+            if (others.length) {
+                const sorted = others.slice().sort((a, b) => (b.start ?? -1) - (a.start ?? -1));
+                html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
+                    sorted.map(r => `<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
+                        <strong>${homeEsc(r.name)}</strong>${r.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(r.specialty)}</span>` : ''}
+                        <div style="color:var(--text-muted);font-size:12px;">${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${r.role === 'unknown' ? ' · role unconfirmed' : ''}${unsure(r)}</div>
+                    </div>`).join('') + `</div>`;
+            }
+            return html;
+        }
+
+        async function renderCoachHistory() {
+            const body = document.getElementById('coachesBody');
+            body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Loading coaching history…</div>';
+            let rows;
+            try { rows = await fetchCoachHistory(); }
+            catch (e) {
+                body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Couldn\'t load the coaching history right now. Check your connection and try again.</div>';
+                return;
+            }
+            // Record counts need every event's marks, which load on demand.
+            try {
+                const todo = EVENT_DEFS.filter(d => !d.builtin && eventIsShown(d) && (d.boysUrl || d.girlsUrl) && !isEventLoaded(d.key));
+                if (todo.length) await Promise.all(todo.map(loadExtraEvent));
+            } catch (e) {}
+            if (coachView !== 'history') return;
+            const sports = coachFilter === 'xc' ? ['xc'] : coachFilter === 'track' ? ['track'] : ['track', 'xc'];
+            const progCache = {};
+            let html = '';
+            for (const sp of sports) html += await buildCoachHistorySection(sp, rows, progCache);
+            if (coachView !== 'history') return;
+            body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
+                `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
         }
 
         function toggleCoachBio(i, btn) {
