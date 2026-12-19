@@ -527,6 +527,8 @@
         .coach-tags { margin-top: 6px; display: flex; gap: 6px; }
         .coach-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.4px; padding: 2px 8px; border-radius: 999px; background: var(--primary); color: #fff; }
         .coach-tag.track { background: #94a3b8; color: #000; }
+        .card-coached { margin:10px 0 0; padding:8px 10px; border:1px solid var(--border); border-left:4px solid var(--accent); border-radius:8px; background:var(--bg); font-size:12px; font-weight:600; color:var(--text); cursor:pointer; line-height:1.5; }
+        .card-coached-title { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:2px; }
         .coach-bio { font-size: 13px; line-height: 1.5; margin-top: 10px; }
         .coach-bio p { margin: 0 0 8px; }
         .coach-bio.collapsed { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -5720,6 +5722,7 @@
                         <button type="button" class="card-share-btn" onclick="event.stopPropagation(); openPrCard(&quot;${athlete.name.replace(/"/g, '&quot;')}&quot;)">🏅 PR Card</button>
                         <button type="button" class="card-share-btn" onclick="event.stopPropagation(); copyAthleteStats(&quot;${athlete.name.replace(/"/g, '&quot;')}&quot;)">📋 Copy Stats</button>
                     </div>
+                    <div class="card-coached-slot" data-athlete="${athlete.name.replace(/"/g, '&quot;')}"></div>
                     <div class="events-grid">${eventsHtml}</div>
                     ${honorDetailHtml}
                     ${postHSBestsHtml}
@@ -5761,6 +5764,7 @@
                 loadAthleteMeetHistory(athlete.name, `history-grid-${safeId}`);
             }
             rosterRenderedCount = end;
+            fillCoachingSlots(container);
         }
 
         // Scroll listener on the drawer itself — appends more roster cards
@@ -7254,6 +7258,7 @@
                     renderLeaderboard();
                     await renderRoster();
                     tryOpenAthleteFromUrl();
+                    if (document.getElementById('coachesOverlay').classList.contains('open')) { if (coachView === 'history') renderCoachHistory(); else if (coachesCache) renderCoaches(); }
                     if (isManualClick) backgroundLoadVisibleEvents();
 
                     // All nav-tab and underlying data caches were already
@@ -8491,16 +8496,16 @@
         //    When bios are ready, change the Home/menu links to openCoachesOverlay(true).
         let coachesShowBios = false;
 
-        function openCoachesOverlay(showBios = false) {
+        function openCoachesOverlay(showBios = false, startView = 'current') {
             coachesShowBios = showBios === true;
-            coachView = 'current';
+            coachView = startView;
             coachGender = 'ALL';
             syncCoachGenderToggle();
-            document.getElementById('coachViewCurrent').classList.add('active');
-            document.getElementById('coachViewHistory').classList.remove('active');
+            document.getElementById('coachViewCurrent').classList.toggle('active', startView === 'current');
+            document.getElementById('coachViewHistory').classList.toggle('active', startView === 'history');
             history.pushState({ overlay: 'coaches' }, '');
             document.getElementById('coachesOverlay').classList.add('open');
-            loadCoaches();
+            if (startView === 'history') renderCoachHistory(); else loadCoaches();
         }
 
         function closeCoachesOverlay() {
@@ -8594,7 +8599,7 @@
             }
             if (!coachesShowBios) {
                 body.innerHTML = list.map(c => `<div class="coach-card" style="padding:12px 14px;">
-                    <h3 class="coach-name">${homeEsc(c.name)}</h3>
+                    <h3 class="coach-name">${coachNameHtml(c.name)}</h3>
                     <div class="coach-pos">${homeEsc(c.position)}</div>
                     <div class="coach-tags">${coachTagsHtml(c)}</div>
                 </div>`).join('');
@@ -8605,7 +8610,7 @@
                     .map(t => '<p>' + homeEsc(t) + '</p>').join('');
                 const long = c.bio.length > 260;
                 return `<div class="coach-card">
-                    <h3 class="coach-name">${homeEsc(c.name)}</h3>
+                    <h3 class="coach-name">${coachNameHtml(c.name)}</h3>
                     <div class="coach-pos">${homeEsc(c.position)}</div>
                     <div class="coach-tags">${coachTagsHtml(c)}</div>
                     ${paras ? `<div class="coach-bio ${long ? 'collapsed' : ''}" id="coachBio${i}">${paras}</div>` : ''}
@@ -8795,8 +8800,8 @@
                 const id = `coachcredit-${sport}-${i}`;
                 jobs.push({ id, stretches: p.st });
                 const lines = p.st.map(r => `<div>${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
-                html += `<div class="coach-card" style="padding:12px 14px;">
-                    <h3 class="coach-name">${homeEsc(p.name)}</h3>
+                html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
+                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
                     <div class="coach-pos">${lines}</div>
                     <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span style="font-size:11px;color:var(--text-muted);">Counting…</span></div>
                 </div>`;
@@ -8804,8 +8809,8 @@
             if (others.length) {
                 const sorted = others.slice().sort((a, b) => (b.start ?? -1) - (a.start ?? -1));
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
-                    sorted.map(r => `<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
-                        <strong>${homeEsc(r.name)}</strong>${r.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(r.specialty)}</span>` : ''}
+                    sorted.map(r => `<div data-coach="${homeEsc(r.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
+                        <strong>${coachNameHtml(r.name)}</strong>${r.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(r.specialty)}</span>` : ''}
                         <div style="color:var(--text-muted);font-size:12px;">${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${r.role === 'unknown' ? ' · role unconfirmed' : ''}${unsure(r)}</div>
                     </div>`).join('') + `</div>`;
             }
@@ -8849,6 +8854,13 @@
             body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
                 `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
 
+            // Coming from a profile's "Coached at Perry" line: jump to that coach and flash their card
+            if (coachScrollTarget) {
+                const t = coachScrollTarget; coachScrollTarget = null;
+                const el = Array.from(body.querySelectorAll('[data-coach]')).find(x => x.dataset.coach === t);
+                if (el) { el.scrollIntoView({ block: 'center' }); el.style.boxShadow = '0 0 0 3px var(--accent)'; setTimeout(() => { el.style.boxShadow = ''; }, 2500); }
+            }
+
             // Record counts need every event's marks, which load on demand.
             try {
                 const todo = EVENT_DEFS.filter(d => !d.builtin && eventIsShown(d) && (d.boysUrl || d.girlsUrl) && !isEventLoaded(d.key));
@@ -8859,6 +8871,111 @@
                 if (token !== coachHistoryToken || coachView !== 'history') return;
                 try { await fillCoachCredits(job, progCache); }
                 catch (e) { const el = document.getElementById(job.id); if (el) el.innerHTML = ''; }
+            }
+        }
+
+        // ── Coaches <-> athlete profiles ─────────────────────────────────
+        // A coach who also competed at Perry gets a tappable name on the Coaches page, and their profile card
+        // gets a "Coached at Perry" line that opens the Coaching History page at that coach.
+        // If a coach's name on the coach sheets differs from the name on the results sheets (maiden names,
+        // nicknames), add a line here:  'name on the coach sheet': 'name on the results sheets'
+        const COACH_PROFILE_ALIASES = {
+            'Gigi Dostal': 'Gigi Hopple'
+        };
+        // Who sees the "Coached at Perry" line on profiles:
+        //   'preview' = only phones that opened  yoursite/#preview  (turn off with #preview-off)
+        //   'yes'     = everyone (do this once the Coaches page is public)
+        //   'no'      = nobody
+        const COACHING_ON_PROFILES = 'preview';
+        let coachScrollTarget = null;
+
+        function coachingOnProfiles() {
+            return COACHING_ON_PROFILES === 'yes' || (COACHING_ON_PROFILES === 'preview' && previewEnabled());
+        }
+
+        // The athlete a coach name belongs to (null if no unique match)
+        function coachProfileName(name) {
+            try {
+                const target = COACH_PROFILE_ALIASES[name] || name;
+                const k = displayName(target).toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
+                return getNewsNameLookup().map.get(k) || null;
+            } catch (e) { return null; }
+        }
+
+        // A coach name as a tappable link to their athlete profile (plain text if they have none)
+        function coachNameHtml(name) {
+            const canon = coachProfileName(name);
+            if (!canon) return homeEsc(name);
+            let href = '#';
+            try { href = getAthleteShareUrl(canon); } catch (e) {}
+            return `<a class="athlete-link" data-athlete="${homeEsc(canon)}" href="${homeEsc(href)}" style="text-decoration:underline dotted;text-underline-offset:3px;">${homeEsc(name)}</a>`;
+        }
+
+        // [2012, 2013, 2014, 2026] -> "2012–2014, 2026" (a run that reaches this year while still coaching ends in "present")
+        function coachYearRuns(years, stillCoaching) {
+            const ys = Array.from(new Set(years)).sort((a, b) => a - b), cur = new Date().getFullYear(), out = [];
+            let i = 0;
+            while (i < ys.length) {
+                let j = i;
+                while (j + 1 < ys.length && ys[j + 1] === ys[j] + 1) j++;
+                const endLabel = (stillCoaching && j === ys.length - 1 && ys[j] === cur) ? 'present' : ys[j];
+                out.push(i === j && endLabel !== 'present' ? `${ys[i]}` : `${ys[i]}–${endLabel}`);
+                i = j + 1;
+            }
+            return out.join(', ');
+        }
+
+        // The "Coached at Perry" box for one athlete ('' if they never coached). Rows marked Unsure are left off.
+        function coachingBlockHtml(athlete, rows) {
+            const mine = rows.filter(r => !/unsure/i.test(r.confidence) && coachProfileName(r.name) === athlete.name);
+            if (!mine.length) return '';
+            const cur = new Date().getFullYear(), groups = {};
+            mine.forEach(r => {
+                const rank = r.role === 'head' ? 0 : r.role === 'assistant' ? 1 : 2;
+                const k = rank + '|' + (r.sport === 'xc' ? 0 : 1);
+                const g = groups[k] = groups[k] || { role: ['Head Coach', 'Assistant Coach', 'Coach'][rank], sport: r.sport, years: [], open: false };
+                if (r.start) {
+                    for (let y = r.start; y <= (r.end || cur); y++) g.years.push(y);
+                    if (!r.end) g.open = true;
+                }
+            });
+            const lines = Object.keys(groups).sort().map(k => {
+                const g = groups[k];
+                return `<div>${g.role} · ${g.sport === 'xc' ? 'Cross Country' : 'Track'}${g.years.length ? ' · ' + coachYearRuns(g.years, g.open) : ''}</div>`;
+            }).join('');
+            return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
+                <div class="card-coached-title">🎽 Coached at Perry ›</div>${lines}</div>`;
+        }
+
+        // Fills the "Coached at Perry" boxes on any athlete cards that are on screen
+        async function fillCoachingSlots(root) {
+            try {
+                if (!coachingOnProfiles()) return;
+                const slots = (root || document).querySelectorAll('.card-coached-slot:not([data-done])');
+                if (!slots.length) return;
+                const rows = await fetchCoachHistory();
+                slots.forEach(el => {
+                    el.dataset.done = '1';
+                    const a = athletes[el.dataset.athlete] || Object.values(athletes).find(x => x.name === el.dataset.athlete);
+                    if (!a) return;
+                    const html = coachingBlockHtml(a, rows);
+                    if (html) el.innerHTML = html;
+                });
+            } catch (e) { /* the coaching line is optional */ }
+        }
+
+        // Tapping the coaching line on a profile: open the Coaching History page at that coach
+        function openCoachingHistoryFor(name) {
+            coachScrollTarget = name;
+            coachFilter = 'all';
+            document.querySelectorAll('.coach-sport-btn').forEach(b => b.classList.toggle('active', b.dataset.sport === 'all'));
+            const dOv = document.getElementById('drawerOverlay');
+            if (dOv.classList.contains('over-nav')) toggleDrawer(false);   // a profile opened on top of the Coaches page
+            if (document.getElementById('coachesOverlay').classList.contains('open')) {
+                coachGender = 'ALL';
+                switchCoachView('history');
+            } else {
+                openCoachesOverlay(false, 'history');
             }
         }
 
@@ -8970,7 +9087,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-19';
+        const BUILD_ID = '2026-12-19 v2';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID;
@@ -9878,7 +9995,7 @@
         // simple non-expanding info row. A stats header and a collapsible
         // "colleges represented" breakdown sit above the list.
         async function renderAlumniPage(container) {
-            if (navCache.alumni[genderFilter]) { container.innerHTML = navCache.alumni[genderFilter]; return; }
+            if (navCache.alumni[genderFilter]) { container.innerHTML = navCache.alumni[genderFilter]; fillCoachingSlots(container); return; }
 
             let rawEntries;
             if (genderFilter === 'M') rawEntries = Object.values(COLLEGE_RUNNERS);
@@ -9966,6 +10083,7 @@
                                 <svg class="card-chevron" viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
                             </div>
                             <div class="card-expand-body">
+                                <div class="card-coached-slot" data-athlete="${rosterAthlete.name.replace(/"/g, '&quot;')}"></div>
                                 <div class="events-grid">${buildEventsGridHtml(rosterAthlete)}</div>
                                 ${honorDetailHtml}
                                 ${postHSBestsHtml}
@@ -10007,6 +10125,7 @@
             // the session.
             if (Object.keys(athletes).length > 0) navCache.alumni[genderFilter] = html;
             container.innerHTML = html;
+            fillCoachingSlots(container);
         }
 
         function filterAlumniCards(query) {
