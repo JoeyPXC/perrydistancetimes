@@ -1660,7 +1660,7 @@
             const yearEntries = Object.entries(urlsMap);
             const results = await Promise.all(yearEntries.map(async ([year, url]) => {
                 try {
-                    let res = await fetch(url + '&cachebust=' + Math.floor(Date.now() / 60000));
+                    let res = await fetch(cacheBustUrl(url));
                     if (!res.ok) throw new Error('fetch failed for ' + year);
                     let text = await res.text();
                     return { year, rows: parseCSVText(text) };
@@ -1879,7 +1879,7 @@
         // take down the other.
         async function fetchXCHistoryRows(url) {
             try {
-                let res = await fetch(url + '&cachebust=' + Math.floor(Date.now() / 60000));
+                let res = await fetch(cacheBustUrl(url));
                 if (!res.ok) throw new Error('fetch failed');
                 let text = await res.text();
                 return parseCSVText(text);
@@ -2009,7 +2009,7 @@
             return fullName;
         }
 
-        function toggleDrawer(open) {
+        function toggleDrawer(open, fromPopstate = false) {
             const overlay = document.getElementById('drawerOverlay');
             const input = document.getElementById('searchInput');
             if (open) {
@@ -2019,6 +2019,13 @@
                 overlay.classList.add('active');
                 setTimeout(() => input.focus(), 150);
             } else {
+                // A profile opened above another page gets its own history entry.
+                // Let Back (or the close button) return to that page's entry instead
+                // of consuming the Coaches/News overlay entry itself.
+                if (!fromPopstate && overlay.classList.contains('over-nav') && history.state && history.state.overlay === 'athlete') {
+                    history.back();
+                    return;
+                }
                 overlay.classList.remove('active');
                 overlay.classList.remove('over-nav');
                 expandedAthleteName = null;
@@ -2052,7 +2059,9 @@
                 } else {
                     url.searchParams.delete('athlete');
                 }
-                history.replaceState(null, '', url.pathname + url.search + url.hash);
+                // Keep the current overlay state (for example {overlay:'coaches'})
+                // when only the athlete query-string changes.
+                history.replaceState(history.state, '', url.pathname + url.search + url.hash);
             } catch(e) {}
         }
 
@@ -5812,10 +5821,14 @@
                 return;
             }
 
-            const videosMap = await getAthleteVideosMap();
-            const honorsMap = await getXCHonorsMap();
-            const trackMap  = await getTrackHonorsMap();
-            const postHSBestsMap = await getPostHSBestsMap();
+            // These four profile lookups are independent. Fetch them together so
+            // a slow sheet does not make the other three wait in a serial chain.
+            const [videosMap, honorsMap, trackMap, postHSBestsMap] = await Promise.all([
+                getAthleteVideosMap(),
+                getXCHonorsMap(),
+                getTrackHonorsMap(),
+                getPostHSBestsMap()
+            ]);
 
             rosterFilteredItems = filtered;
             rosterRenderedCount = 0;
@@ -7153,7 +7166,7 @@
                 const entries = Object.entries(urlMap).filter(([, url]) => url);
                 return Promise.all(entries.map(async ([eventName, url]) => {
                     try {
-                        const res = await fetch(url + '&cachebust=' + new Date().getTime());
+                        const res = await fetch(cacheBustUrl(url));
                         if (!res.ok) throw new Error('HTTP ' + res.status);
                         const text = await res.text();
                         return { eventName, rows: parseCSVText(text) };
@@ -7852,7 +7865,7 @@
         // which fires popstate and closes whichever overlay is open.
         window.addEventListener('popstate', () => {
             const dOv = document.getElementById('drawerOverlay');
-            if (dOv.classList.contains('over-nav') && dOv.classList.contains('active')) { toggleDrawer(false); return; }   // profile opened from a news post
+            if (dOv.classList.contains('over-nav') && dOv.classList.contains('active')) { toggleDrawer(false, true); return; }   // profile opened above another page
             if (document.getElementById('newsOverlay').classList.contains('open')) {
                 if (newsInDetailView) { renderNewsList(); }
                 else { closeNewsOverlay(); }
@@ -8886,16 +8899,28 @@
                 if (el) { el.scrollIntoView({ block: 'center' }); el.style.boxShadow = '0 0 0 3px var(--accent)'; setTimeout(() => { el.style.boxShadow = ''; }, 2500); }
             }
 
-            // Record counts need every event's marks, which load on demand.
+            // The names, roles and years above are the useful first screen. Load
+            // the heavier event sheets and calculate accomplishments in small
+            // steps afterwards, yielding between each one so mobile browsers can
+            // keep scrolling and responding to taps. Do not launch every sheet at
+            // once: that burst of network + ranking work was the main source of
+            // the Coaches-page pause on slower phones.
+            await new Promise(resolve => setTimeout(resolve, 0));
             try {
                 const todo = EVENT_DEFS.filter(d => !d.builtin && eventIsShown(d) && (d.boysUrl || d.girlsUrl) && !isEventLoaded(d.key));
-                if (todo.length) await Promise.all(todo.map(loadExtraEvent));
+                for (const def of todo) {
+                    if (token !== coachHistoryToken || coachView !== 'history') return;
+                    try { await loadExtraEvent(def); } catch (e) {}
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
             } catch (e) {}
             const progCache = {};
             for (const job of jobs) {
                 if (token !== coachHistoryToken || coachView !== 'history') return;
                 try { await fillCoachCredits(job, progCache); }
                 catch (e) { const el = document.getElementById(job.id); if (el) el.innerHTML = ''; }
+                // Give the browser a paint/input opportunity between coaches.
+                await new Promise(resolve => setTimeout(resolve, 0));
             }
         }
 
@@ -9584,6 +9609,7 @@
                 // Open the profile ON TOP of the article (the drawer is raised above the news page), so
                 // closing it returns to the same article and the next name can be tapped.
                 document.getElementById('drawerOverlay').classList.add('over-nav');
+                history.pushState({ overlay: 'athlete' }, '');
                 pendingShareAthleteName = a.dataset.athlete;
                 tryOpenAthleteFromUrl();
             });
@@ -9635,6 +9661,7 @@
             if (!a) return;
             e.preventDefault();
             document.getElementById('drawerOverlay').classList.add('over-nav');
+            history.pushState({ overlay: 'athlete' }, '');
             pendingShareAthleteName = a.dataset.athlete;
             tryOpenAthleteFromUrl();
         });
