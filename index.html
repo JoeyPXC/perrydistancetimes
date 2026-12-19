@@ -8662,7 +8662,7 @@
                     const head = rows[0].map(h => h.trim().toLowerCase());
                     const col = n => head.indexOf(n);
                     const yr = v => { const n = parseInt(v, 10); return isFinite(n) ? n : null; };
-                    coachHistoryCache = rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => {
+                    const parsed = rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => {
                         const program = (r[col('program')] || '').trim();
                         const role = (r[col('role')] || '').trim();
                         return {
@@ -8678,6 +8678,25 @@
                             notes: (r[col('notes / source')] || '').trim()
                         };
                     });
+
+                    // Joey Beall's coaching history is explicitly itemized here so each
+                    // boys/girls and track/XC appointment remains distinct, even if the
+                    // published sheet has older combined or overlapping entries.
+                    const joeyHistory = [
+                        { program: 'Girls Cross Country', sport: 'xc', genders: ['F'], role: 'assistant', start: 2004, end: 2004 },
+                        { program: 'Girls Track', sport: 'track', genders: ['F'], role: 'assistant', start: 2005, end: 2005 },
+                        { program: 'Girls Cross Country', sport: 'xc', genders: ['F'], role: 'head', start: 2005, end: 2005 },
+                        { program: 'Girls Track', sport: 'track', genders: ['F'], role: 'assistant', start: 2006, end: 2006 },
+                        { program: 'Boys Cross Country', sport: 'xc', genders: ['M'], role: 'assistant', start: 2006, end: 2011 },
+                        { program: 'Boys Track', sport: 'track', genders: ['M'], role: 'assistant', start: 2007, end: null },
+                        { program: 'Boys Cross Country', sport: 'xc', genders: ['M'], role: 'head', start: 2012, end: null }
+                    ].map(r => ({
+                        name: 'Joey Beall', ...r, specialty: '',
+                        confidence: 'Confirmed', notes: 'Coach history supplied directly by Joey Beall'
+                    }));
+
+                    const withoutJoey = parsed.filter(r => r.name.toLowerCase().replace(/\\s+/g, ' ').trim() !== 'joey beall');
+                    coachHistoryCache = withoutJoey.concat(joeyHistory);
                     return coachHistoryCache;
                 } finally {
                     coachHistoryPromise = null;
@@ -8688,6 +8707,12 @@
 
         function coachProgramLabel(genders) {
             return genders.length === 2 ? 'Boys & Girls' : genders[0] === 'F' ? 'Girls' : genders[0] === 'M' ? 'Boys' : '';
+        }
+        function coachPositionLabel(r) {
+            const gender = coachProgramLabel(r.genders);
+            const role = r.role === 'head' ? 'Head' : r.role === 'assistant' ? 'Assistant' : '';
+            const sport = r.sport === 'xc' ? 'Cross Country' : 'Track';
+            return [gender, role, sport].filter(Boolean).join(' ') + (role ? ' Coach' : ' Coach (role unconfirmed)');
         }
         function coachYearsLabel(r) {
             if (r.start && r.end) return (r.start === r.end ? `${r.start}` : `${r.start}–${r.end}`) + ` (${r.end - r.start + 1} season${r.end === r.start ? '' : 's'})`;
@@ -8799,7 +8824,7 @@
             people.forEach((p, i) => {
                 const id = `coachcredit-${sport}-${i}`;
                 jobs.push({ id, stretches: p.st });
-                const lines = p.st.map(r => `<div>${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
+                const lines = p.st.map(r => `<div>${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
                     <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
                     <div class="coach-pos">${lines}</div>
@@ -8811,7 +8836,7 @@
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
                     sorted.map(r => `<div data-coach="${homeEsc(r.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
                         <strong>${coachNameHtml(r.name)}</strong>${r.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(r.specialty)}</span>` : ''}
-                        <div style="color:var(--text-muted);font-size:12px;">${coachProgramLabel(r.genders) ? coachProgramLabel(r.genders) + ' · ' : ''}${coachYearsLabel(r)}${r.role === 'unknown' ? ' · role unconfirmed' : ''}${unsure(r)}</div>
+                        <div style="color:var(--text-muted);font-size:12px;">${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>
                     </div>`).join('') + `</div>`;
             }
             return html;
@@ -8933,8 +8958,12 @@
             const cur = new Date().getFullYear(), groups = {};
             mine.forEach(r => {
                 const rank = r.role === 'head' ? 0 : r.role === 'assistant' ? 1 : 2;
-                const k = rank + '|' + (r.sport === 'xc' ? 0 : 1);
-                const g = groups[k] = groups[k] || { role: ['Head Coach', 'Assistant Coach', 'Coach'][rank], sport: r.sport, years: [], open: false };
+                const genderKey = r.genders.length === 2 ? 'MF' : (r.genders[0] || 'U');
+                const k = rank + '|' + (r.sport === 'xc' ? 0 : 1) + '|' + genderKey;
+                const g = groups[k] = groups[k] || {
+                    role: ['Head Coach', 'Assistant Coach', 'Coach'][rank],
+                    sport: r.sport, genders: r.genders, years: [], open: false
+                };
                 if (r.start) {
                     for (let y = r.start; y <= (r.end || cur); y++) g.years.push(y);
                     if (!r.end) g.open = true;
@@ -8942,7 +8971,8 @@
             });
             const lines = Object.keys(groups).sort().map(k => {
                 const g = groups[k];
-                return `<div>${g.role} · ${g.sport === 'xc' ? 'Cross Country' : 'Track'}${g.years.length ? ' · ' + coachYearRuns(g.years, g.open) : ''}</div>`;
+                const gender = coachProgramLabel(g.genders);
+                return `<div>${gender ? gender + ' ' : ''}${g.role} · ${g.sport === 'xc' ? 'Cross Country' : 'Track'}${g.years.length ? ' · ' + coachYearRuns(g.years, g.open) : ''}</div>`;
             }).join('');
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
                 <div class="card-coached-title">🎽 Coached at Perry ›</div>${lines}</div>`;
