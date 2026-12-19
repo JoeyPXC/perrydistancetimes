@@ -1159,6 +1159,7 @@
                     <button class="ham-menu-footer-btn" onclick="closeHamMenu();fetchLiveGoogleSheets(true)">🔄 Force Sync</button>
                     <a class="ham-menu-footer-btn" id="hamCorrectionsLink" href="#" target="_blank" rel="noopener" style="display:none;" onclick="closeHamMenu()">✏️ Corrections</a>
                 </div>
+                <div id="buildStamp" style="padding:0 16px 14px;font-size:10px;color:var(--text-muted);"></div>
             </div>
         </div>
     </div>
@@ -7057,6 +7058,8 @@
         // dedup promise) so a manual sync actually re-fetches everything.
         function clearSecondaryDataCaches() {
             coachHistoryCache = null;        coachHistoryPromise = null;
+            coachesCache = null;             coachesFetchPromise = null;
+            xcLeagueCountsPromise = null;
             trackHistoryCache = null;        trackHistoryFetchPromise = null;
             xcHistoryCache = null;           xcHistoryFetchPromise = null;
             athleteVideosCache = null;       athleteVideosFetchPromise = null;
@@ -7235,6 +7238,7 @@
                     // effect the next time someone switches tabs.
                     if (isManualClick) {
                         if (document.getElementById('recordsOverlay').classList.contains('open')) renderTrackHistoryTab();
+                        if (document.getElementById('coachesOverlay').classList.contains('open')) { if (coachView === 'history') renderCoachHistory(); else loadCoaches(); }
                         const navBody = document.getElementById('navBody');
                         if (navBody) {
                             if (navCurrentTab === 'alumni') renderAlumniPage(navBody);
@@ -8945,7 +8949,11 @@
             ov.classList.add('open');
         }
 
+        // Shown at the bottom of the ☰ menu so you can tell which upload is live. Change it with each upload.
+        const BUILD_ID = '2026-12-18 · coach history + regional qualifiers';
         function initCorrectionsLink() {
+            const bs = document.getElementById('buildStamp');
+            if (bs) bs.textContent = 'Version: ' + BUILD_ID;
             const a = document.getElementById('hamCorrectionsLink');
             if (a && /^https?:\/\//.test(CORRECTIONS_FORM_URL)) { a.href = CORRECTIONS_FORM_URL; a.style.display = ''; }
             const h = document.getElementById('homeSubBtn');
