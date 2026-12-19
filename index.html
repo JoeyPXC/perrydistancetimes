@@ -8830,14 +8830,15 @@
             const assistantKey = r => `${r.name.toLowerCase()}|${r.sport}|${(r.genders || []).slice().sort().join('')}`;
             const pairedAssistantKeys = new Set();
             const people = Object.keys(byName).map(name => {
-                const st = byName[name].slice().sort((a, b) => (a.start ?? 9999) - (b.start ?? 9999));
-                const assistants = others.filter(r => r.role === 'assistant' && r.name.toLowerCase() === name.toLowerCase() && r.sport === sport && st.some(h => h.sport === r.sport && (h.genders || []).slice().sort().join('') === (r.genders || []).slice().sort().join('')));
+                // Show each coach's most recent appointment first, and order the
+                // overall history from present/recent at the top to older coaches below.
+                const st = byName[name].slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
+                const assistants = others.filter(r => r.role === 'assistant' && r.name.toLowerCase() === name.toLowerCase() && r.sport === sport && st.some(h => h.sport === r.sport && (h.genders || []).slice().sort().join('') === (r.genders || []).slice().sort().join('')))
+                    .sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
                 assistants.forEach(r => pairedAssistantKeys.add(assistantKey(r)));
-                const seasonCount = records => new Set(records.flatMap(r => r.start ? Array.from({length: Math.max(0, (r.end || new Date().getFullYear()) - r.start + 1)}, (_, i) => r.start + i) : [])).size;
-                const headSeasons = seasonCount(st);
-                const latest = Math.max(...st.map(r => r.start ? (r.end || 9999) : -1));
-                return { name, st, assistants, headSeasons, latest };
-            }).sort((a, b) => b.headSeasons - a.headSeasons || b.latest - a.latest);
+                const latest = Math.max(...st.map(r => r.end || 9999));
+                return { name, st, assistants, latest };
+            }).sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
 
             let html = `<div class="accomp-gender-divider">${sport === 'xc' ? 'Cross Country' : 'Track'}</div>`;
             html += `<div class="records-subhead">Head coaches</div>`;
