@@ -8880,7 +8880,8 @@
         // If a coach's name on the coach sheets differs from the name on the results sheets (maiden names,
         // nicknames), add a line here:  'name on the coach sheet': 'name on the results sheets'
         const COACH_PROFILE_ALIASES = {
-            'Gigi Dostal': 'Gigi Hopple'
+            'Gigi Dostal': 'Gigi Hopple',
+            'Ariel Liskey': 'Ariel Swogger'
         };
         // Who sees the "Coached at Perry" line on profiles:
         //   'preview' = only phones that opened  yoursite/#preview  (turn off with #preview-off)
@@ -9087,10 +9088,10 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-19 v2';
+        const BUILD_ID = '2026-12-19 v3';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
-            if (bs) bs.textContent = 'Version: ' + BUILD_ID;
+            if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
             const a = document.getElementById('hamCorrectionsLink');
             if (a && /^https?:\/\//.test(CORRECTIONS_FORM_URL)) { a.href = CORRECTIONS_FORM_URL; a.style.display = ''; }
             const h = document.getElementById('homeSubBtn');
