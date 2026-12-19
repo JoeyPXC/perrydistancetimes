@@ -2855,6 +2855,19 @@
             // Add more as needed, e.g. 'XC 5K': { '2019': ['Name A', 'Name B'] }
         };
 
+        // Record-breaking marks that aren't on the leaderboard sheets (those only keep each runner's single best
+        // mark of the season). List them in the order they happened; each one is added to the record history
+        // if it beat the record at the time. The season-best marks (15:51.9 in 2020, 15:51.8 in 2021,
+        // 15:42.5 in 2022, 15:23.8 in 2023) are already on the sheet, so only the in-between ones go here.
+        const EXTRA_RECORD_MARKS = {
+            'XC 5K': [
+                { name: 'Connor Reed', gender: 'M', year: 2022, mark: '15:44.6' },
+                { name: 'Connor Reed', gender: 'M', year: 2023, mark: '15:41.1' },
+                { name: 'Connor Reed', gender: 'M', year: 2023, mark: '15:27.4' }
+                // Add more as needed, e.g. { name: 'Name', gender: 'M' or 'F', year: 2019, mark: '16:05.2' }
+            ]
+        };
+
         // For the Virtual Meet (XC 5K only): when two or more runners have the exact
         // same time in a given season, this controls who ranks higher. List names in
         // the order they should be ranked (first listed = ranked ahead) for that year.
@@ -2896,7 +2909,16 @@
                 entriesByYear[e.year].push(e);
             });
 
-            let years = Object.keys(entriesByYear).map(y => parseInt(y, 10)).sort((a, b) => a - b);
+            // In-between records from EXTRA_RECORD_MARKS, grouped by year (kept in the order listed)
+            const extrasByYear = {};
+            (EXTRA_RECORD_MARKS[eventType] || []).forEach(x => {
+                if (genderOverride ? x.gender !== genderOverride : !genderMatches({ gender: x.gender })) return;
+                const secs = cleanTimeToSeconds(x.mark, eventType);
+                if (!isFinite(secs)) return;
+                const a = athletes[x.name];
+                (extrasByYear[x.year] = extrasByYear[x.year] || []).push({ year: x.year, seconds: secs, display: x.mark, name: x.name, gradYear: a ? (a.gradYear || null) : null });
+            });
+            let years = [...new Set([...Object.keys(entriesByYear), ...Object.keys(extrasByYear)].map(y => parseInt(y, 10)))].sort((a, b) => a - b);
             let overrides = RECORD_PROGRESSION_OVERRIDES[eventType] || {};
 
             // Walk chronologically; within a year, check entries in override order
@@ -2905,7 +2927,7 @@
             let progression = [];
             let currentBestSecs = Infinity;
             years.forEach(year => {
-                let yearEntries = entriesByYear[year];
+                let yearEntries = entriesByYear[year] || [];
                 let order = overrides[String(year)];
 
                 let orderedEntries;
@@ -2922,6 +2944,9 @@
                     const yearBest = Math.min(...yearEntries.map(e => e.seconds));
                     orderedEntries = yearEntries.filter(e => e.seconds === yearBest);
                 }
+
+                // the in-between records happened before the season's best mark
+                orderedEntries = (extrasByYear[year] || []).concat(orderedEntries);
 
                 orderedEntries.forEach(candidate => {
                     if (candidate.seconds < currentBestSecs) {
@@ -3930,9 +3955,9 @@
         const girlsDistChamp     = [1996,2017];
         const girlsDistRunnerup  = [1994,1995,2014,2016];
         const girlsFedChamp      = [1995,1996,2017];
-        const girlsFedRunnerup   = [2001,2014,2015,2016,2023];
+        const girlsFedRunnerup   = [];
         const girlsStarkChamp    = [1996];
-        const girlsStarkRunnerup = [1994,2013,2014];
+        const girlsStarkRunnerup = [];
 
         // Individual State Meet Qualifiers — girls. No All-Ohio ("starred")
         // years were noted on the source sheet.
@@ -8667,8 +8692,7 @@
         }
 
         // 1st Team All-Federal / All-County selections per year, from the XC year-by-year sheets.
-        // Returns { M: { allFed: {year: n}, allCounty: {year: n} }, F: {...} }. Not every
-        // year is on file, so these are shown as "at least" counts.
+        // Returns { M: { allFed: {year: n}, allCounty: {year: n} }, F: {...} }.
         let xcLeagueCountsPromise = null;
         function getXcLeagueCounts() {
             if (xcLeagueCountsPromise) return xcLeagueCountsPromise;
@@ -8723,12 +8747,8 @@
                     add('District titles', countIn(d.dist));
                     const lc = await getXcLeagueCounts();
                     const sumIn = o => Object.keys(o || {}).filter(inRange).reduce((n, y) => n + o[y], 0);
-                    // Boys' honors are complete; girls' are still being filled in, so any girls count is "at least"
-                    [['1st Team All-Federal selections', lc[g].allFed], ['1st Team All-County selections', lc[g].allCounty]].forEach(([label, o]) => {
-                        const n = sumIn(o);
-                        add(label, n);
-                        if (g === 'F' && n > 0) out['partial:' + label] = 1;
-                    });
+                    add('1st Team All-Federal selections', sumIn(lc[g].allFed));
+                    add('1st Team All-County selections', sumIn(lc[g].allCounty));
                     add('Regional team qualifications', countIn(d.reg));
                     add('State team appearances', countIn(d.st));
                     add('Individual state qualifiers', d.ind.filter(a => a.years.some(inRange)).length);
@@ -8805,8 +8825,7 @@
             const el = document.getElementById(job.id);
             if (!el) return;
             const one = (n, label) => n === 1 ? label.replace('titles', 'title').replace('appearances', 'appearance').replace('qualifiers', 'qualifier').replace('qualifications', 'qualification').replace('selections', 'selection').replace('finishes', 'finish').replace('records', 'record') : label;
-            const partial = k => totals['partial:' + k] > 0;   // girls' honors may be incomplete
-            el.innerHTML = Object.keys(totals).filter(k => !k.startsWith('partial:')).map(k => `<span class="coach-tag">${partial(k) ? 'At least ' : ''}${totals[k]} ${homeEsc(one(totals[k], k))}</span>`).join('');
+            el.innerHTML = Object.keys(totals).map(k => `<span class="coach-tag">${totals[k]} ${homeEsc(one(totals[k], k))}</span>`).join('');
         }
 
         async function renderCoachHistory() {
@@ -8828,7 +8847,7 @@
             let html = '';
             sports.forEach(sp => { html += buildCoachHistorySection(sp, shown, jobs); });
             body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
-                `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted). Girls' All-Federal and All-County counts only include honors on file so far, so they may be missing some years.</p>`;
+                `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
 
             // Record counts need every event's marks, which load on demand.
             try {
@@ -8949,8 +8968,9 @@
             ov.classList.add('open');
         }
 
-        // Shown at the bottom of the ☰ menu so you can tell which upload is live. Change it with each upload.
-        const BUILD_ID = '2026-12-18 · coach history + regional qualifiers';
+        // Shown at the bottom of the ☰ menu so you can tell which upload is live.
+        // Use the date of the upload; add v2, v3... if there is more than one that day.
+        const BUILD_ID = '2026-12-19';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID;
@@ -9731,7 +9751,7 @@
             function section(title, titleBg, titleColor, yearsArr, chipClass, logoImg, runnerUpTitle, runnerUpArr, honorKey, gender) {
                 if (!yearsArr.length && !runnerUpArr?.length) return '';
                 const logoHtml = logoImg
-                    ? `<img src="${logoImg}" style="height:28px;width:auto;object-fit:contain;flex-shrink:0;">`
+                    ? `<img src="${logoImg}" style="width:52px;height:40px;object-fit:contain;flex-shrink:0;">`
                     : '';
                 let html = `<div class="accomp-section">
                     <div class="accomp-section-title" style="background:${titleBg};color:${titleColor};">
@@ -9739,7 +9759,7 @@
                     </div>
                     <div class="accomp-years">${chips(yearsArr, chipClass, honorKey, gender)}</div>`;
                 if (runnerUpTitle && runnerUpArr?.length) {
-                    html += `<div class="accomp-section-title" style="background:${titleBg};color:${titleColor};margin-top:8px;opacity:0.8;">
+                    html += `<div class="accomp-section-title" style="background:${titleBg};color:${titleColor};margin-top:8px;">
                         ${logoHtml}<span>${runnerUpTitle}</span>
                     </div>
                     <div class="accomp-years">${chips(runnerUpArr, chipClass, honorKey + '-RU', gender)}</div>`;
@@ -9799,7 +9819,7 @@
 
                 <div class="accomp-section">
                     <div class="accomp-section-title" style="background:#111827;color:white;">
-                        ${OHSAA_IMG ? `<img src="${OHSAA_IMG}" style="height:28px;width:auto;object-fit:contain;flex-shrink:0;">` : ''}
+                        ${OHSAA_IMG ? `<img src="${OHSAA_IMG}" style="width:52px;height:40px;object-fit:contain;flex-shrink:0;">` : ''}
                         <span>Individual State Meet Qualifiers</span>
                     </div>
                     <div style="border-radius:8px;overflow:hidden;border:1px solid var(--border);">
