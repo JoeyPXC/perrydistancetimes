@@ -1230,6 +1230,16 @@
         <div class="nav-body" id="rosterBody"></div>
     </div>
 
+    <!-- ── Data Check (hidden page: only reachable at  yoursite/#datacheck ) ── -->
+    <div class="nav-overlay" id="dataCheckOverlay">
+        <div class="nav-header">
+            <div class="nav-back-btn" onclick="closeDataCheckOverlay()">← 🏃</div>
+            <span class="nav-header-title">🔍 Data Check</span>
+            <button class="nav-close-btn" onclick="closeDataCheckOverlay()">✕ Close</button>
+        </div>
+        <div class="nav-body" id="dataCheckBody"></div>
+    </div>
+
     <!-- ── Season Points export (hidden page: only reachable at  yoursite/#points ) ── -->
     <div class="nav-overlay" id="pointsOverlay">
         <div class="nav-header">
@@ -7983,6 +7993,8 @@
             if (location.hash === '#afterperry') openAfterPerryOverlay();
             // Hidden All-Time Roster: only opens for the direct link  yoursite/#roster
             if (location.hash === '#roster') openRosterOverlay();
+            // Hidden Data Check: only opens for the direct link  yoursite/#datacheck
+            if (location.hash === '#datacheck') openDataCheckOverlay();
             // Hidden Season Points export: only opens for the direct link  yoursite/#points
             if (location.hash === '#points') openPointsOverlay();
             // Hidden Season Bests export: only opens for the direct link  yoursite/#seasonbests
@@ -8009,6 +8021,8 @@
                 closeAfterPerryOverlay();
             } else if (document.getElementById('seasonBestsOverlay').classList.contains('open')) {
                 closeSeasonBestsOverlay();
+            } else if (document.getElementById('dataCheckOverlay').classList.contains('open')) {
+                closeDataCheckOverlay();
             } else if (document.getElementById('pointsOverlay').classList.contains('open')) {
                 closePointsOverlay();
             } else if (document.getElementById('rosterOverlay').classList.contains('open')) {
@@ -8317,6 +8331,107 @@
         }
         window.addEventListener('hashchange', () => { if (location.hash === '#roster') openRosterOverlay(); });
 
+
+        // ── Data Check (hidden; open it with  yoursite/#datacheck ) ─────
+        // A to-do list for tidying the sheets, built from the data the app has loaded right now:
+        //  1) athletes with no graduation year (with the seasons/events we do have, to help you look them up)
+        //  2) athletes whose recorded seasons don't fit their graduation year
+        //  3) graduation years that look impossible
+        // Nothing here changes any data; fix things in the sheets, then Force Sync and reopen this page.
+        function dcSeasonInfo(a) {
+            const years = new Set(), events = [];
+            Object.keys(a).forEach(k => {
+                const v = a[k];
+                if (!v || typeof v !== 'object' || !('9th' in v)) return;
+                let any = false;
+                ['9th', '10th', '11th', '12th'].forEach(slot => {
+                    const m = String(v[slot] || '').match(/\((\d{4})\)/);
+                    if (m) { years.add(parseInt(m[1], 10)); any = true; }
+                });
+                if (any) events.push(k);
+            });
+            const list = Array.from(years).sort((x, y) => x - y);
+            return { years: list, min: list[0] || null, max: list[list.length - 1] || null, events };
+        }
+
+        function dataCheckCollect() {
+            const cur = new Date().getFullYear();
+            const missing = [], mismatch = [], odd = [];
+            Object.values(athletes || {}).forEach(a => {
+                if (!a || !a.name) return;
+                const info = dcSeasonInfo(a);
+                const base = { name: a.name, gender: a.gender === 'F' ? 'Girls' : 'Boys', gradYear: a.gradYear, info };
+                if (!a.gradYear) { missing.push(base); return; }
+                if (a.gradYear < 1970 || a.gradYear > cur + 5) odd.push(base);
+                // Track seasons end at the class year and XC seasons at class year - 1, and nobody runs
+                // more than 4 years, so a season after the class year or 5+ years before it can't be right.
+                if (info.max && info.max > a.gradYear) mismatch.push({ ...base, why: `a season in ${info.max} is after the class year` });
+                else if (info.min && info.min < a.gradYear - 4) mismatch.push({ ...base, why: `a season in ${info.min} is more than 4 years before the class year` });
+            });
+            missing.sort((x, y) => (y.info.max || 0) - (x.info.max || 0) || x.name.localeCompare(y.name));
+            mismatch.sort((x, y) => x.name.localeCompare(y.name));
+            odd.sort((x, y) => x.name.localeCompare(y.name));
+            return { missing, mismatch, odd };
+        }
+
+        function dcSeasonsText(info) {
+            if (!info.years.length) return 'no season years on file';
+            return info.min === info.max ? `seasons seen: ${info.min}` : `seasons seen: ${info.min}–${info.max}`;
+        }
+
+        let dataCheckResult = null;
+        function openDataCheckOverlay() {
+            if (document.getElementById('dataCheckOverlay').classList.contains('open')) return;
+            history.pushState({ overlay: 'datacheck' }, '');
+            document.getElementById('dataCheckOverlay').classList.add('open');
+            document.getElementById('dataCheckBody').innerHTML = '<div class="ap-empty">Loading…</div>';
+            Promise.race([rosterFullyLoaded, new Promise(r => setTimeout(r, 25000))]).then(drawDataCheck);
+        }
+        function closeDataCheckOverlay() {
+            document.getElementById('dataCheckOverlay').classList.remove('open');
+        }
+        window.addEventListener('hashchange', () => { if (location.hash === '#datacheck') openDataCheckOverlay(); });
+
+        function drawDataCheck() {
+            const body = document.getElementById('dataCheckBody');
+            dataCheckResult = dataCheckCollect();
+            const r = dataCheckResult;
+            const cap = 300;
+            const section = (key, title, note, items, line) => {
+                if (!items.length) return `<div class="coach-card" style="padding:12px 14px;"><strong>✅ ${title}</strong><div style="color:var(--text-muted);font-size:12px;margin-top:4px;">Nothing to fix.</div></div>`;
+                const rows = items.slice(0, cap).map(it => `<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;">
+                    <strong>${homeEsc(it.name)}</strong> <span style="color:var(--text-muted);">· ${it.gender}</span>
+                    <div style="color:var(--text-muted);font-size:12px;">${homeEsc(line(it))}</div></div>`).join('');
+                return `<details class="coach-card" style="padding:12px 14px;"${key === 'missing' ? ' open' : ''}>
+                    <summary style="cursor:pointer;font-weight:800;">${title} (${items.length})</summary>
+                    <div style="color:var(--text-muted);font-size:12px;margin:6px 0;">${note}</div>
+                    <button class="coach-more" onclick="copyDataCheck('${key}', this)">Copy list for a spreadsheet</button>
+                    ${rows}${items.length > cap ? `<div style="padding:8px 0;color:var(--text-muted);font-size:12px;">Showing the first ${cap}. “Copy list” has all ${items.length}.</div>` : ''}
+                </details>`;
+            };
+            body.innerHTML =
+                section('missing', '🎓 No graduation year', 'Most recent seasons first. The seasons and events shown are what the app already has, to help you narrow down the class.', r.missing,
+                    it => `${dcSeasonsText(it.info)}${it.info.events.length ? ' · ' + it.info.events.slice(0, 4).join(', ') : ''}`) +
+                section('mismatch', '⚠️ Seasons don\'t fit the graduation year', 'Either the class year or one of the season years is probably off.', r.mismatch,
+                    it => `Class of ${it.gradYear} · ${dcSeasonsText(it.info)} — ${it.why}`) +
+                section('odd', '❓ Graduation year looks off', 'Before 1970 or more than 5 years from now.', r.odd,
+                    it => `Class of ${it.gradYear}`) +
+                `<div style="padding:10px 4px;color:var(--text-muted);font-size:12px;">Based on the data loaded right now. After you fix a sheet, tap Force Sync in the ☰ menu and reopen this page.</div>`;
+        }
+
+        function copyDataCheck(key, btn) {
+            const items = (dataCheckResult && dataCheckResult[key]) || [];
+            const lines = ['Name\tGender\tClass year\tSeasons seen\tEvents'].concat(items.map(it =>
+                [it.name, it.gender, it.gradYear || '', it.info.years.length ? (it.info.min === it.info.max ? it.info.min : it.info.min + '-' + it.info.max) : '', it.info.events.join(', ')].join('\t')));
+            const text = lines.join('\n');
+            const done = () => { if (btn) { btn.textContent = 'Copied ' + items.length + ' rows ✓'; setTimeout(() => { btn.textContent = 'Copy list for a spreadsheet'; }, 2500); } };
+            (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(done, () => {
+                const ta = document.createElement('textarea');
+                ta.value = text; document.body.appendChild(ta); ta.select();
+                try { document.execCommand('copy'); done(); } catch (e) {}
+                document.body.removeChild(ta);
+            });
+        }
 
         // ── Season Points export (hidden; open it with  yoursite/#points ) ──
         // Pick a season from the dropdown (only years that have points are listed) and
@@ -9138,8 +9253,8 @@
             let html = `<div class="accomp-gender-divider">${homeEsc(MIDDLE_SCHOOL_NAME)}</div>`;
             list.forEach(p => {
                 const lines = p.rows.slice().sort(endDesc).map(r => {
-                    // Back-and-forth coaches read "Middle School Coach"; middle-school-only coaches just "Coach".
-                    const label = p.hs.length ? coachPositionLabel(r) : `${r.genders.length === 1 ? (r.genders[0] === 'F' ? 'Girls ' : 'Boys ') : ''}${roleName[r.role] || 'Coach'} · ${r.sport === 'xc' ? 'Cross Country' : 'Track'}`;
+                    // Every middle school line reads "Middle School Coach" (or Head / Assistant), like the high school lines do.
+                    const label = coachPositionLabel(r);
                     return `<div>${homeEsc(label)} · ${coachYearsLabel(r)}${unsureTag(r)}</div>`;
                 }).join('');
                 const hsLines = p.hs.slice().sort(endDesc).map(r =>
@@ -9537,7 +9652,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-20 v7';
+        const BUILD_ID = '2026-12-20 v9';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
