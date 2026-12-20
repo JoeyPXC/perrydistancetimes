@@ -1333,7 +1333,7 @@
                 <div style="display:flex; align-items:center; gap:8px;">
                     <div class="modal-search-box" style="flex:1;">
                         <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                        <input type="text" id="searchInput" placeholder="Search runner name or graduation year..." oninput="renderRoster()" autocomplete="off">
+                        <input type="text" id="searchInput" placeholder="Search runner name or graduation year..." oninput="debouncedRenderRoster()" autocomplete="off">
                     </div>
                     <button id="compareModeBtn" class="compare-mode-btn" onclick="toggleCompareMode()" title="Compare Athletes">⇄ Compare</button>
                     <button onclick="toggleDrawer(false)" style="background:none;border:2px solid var(--border);border-radius:8px;width:38px;height:38px;font-size:18px;cursor:pointer;color:var(--text-muted);display:flex;align-items:center;justify-content:center;flex-shrink:0;" title="Close">✕</button>
@@ -3830,6 +3830,7 @@
         async function loadAthleteMeetHistory(athleteName, targetGridId) {
             const gridContainer = document.getElementById(targetGridId);
             if (!gridContainer) return;
+            if (gridContainer.dataset.loaded === '1') return;
 
             gridContainer.innerHTML = `<p style="font-size:11px;color:var(--text-muted);text-align:center;padding:12px;">⏳ Loading career history…</p>`;
 
@@ -3916,6 +3917,7 @@
             } else {
                 gridContainer.innerHTML = `<p style="font-size:11px;color:var(--text-muted);text-align:center;padding:12px;">No meet history found for this runner.</p>`;
             }
+            gridContainer.dataset.loaded = '1';
         }
 
         // ── Program Accomplishments Data ─────────────────────────────────
@@ -5679,6 +5681,7 @@
         let rosterFilteredItems = [];   // the current query/gender-filtered + sorted list
         let rosterRenderedCount = 0;    // how many of rosterFilteredItems are currently in the DOM
         let rosterMapsCache = null;     // { videosMap, honorsMap, trackMap, postHSBestsMap } for the in-progress render
+        let rosterRenderToken = 0;      // bumped on every renderRoster() call so a stale async call can't overwrite a newer one
 
         function buildAthleteCard(athlete, query, videosMap, honorsMap, trackMap, postHSBestsMap) {
             let gradDisplay = athlete.gradYear ? `Class of ${athlete.gradYear}` : 'Grad Class: --';
@@ -5770,7 +5773,9 @@
                 const athlete = rosterFilteredItems[i];
                 const { card, safeId } = buildAthleteCard(athlete, query, videosMap, honorsMap, trackMap, postHSBestsMap);
                 container.appendChild(card);
-                loadAthleteMeetHistory(athlete.name, `history-grid-${safeId}`);
+                if (card.classList.contains('expanded')) {
+                    loadAthleteMeetHistory(athlete.name, `history-grid-${safeId}`);
+                }
             }
             rosterRenderedCount = end;
             fillCoachingSlots(container);
@@ -5791,7 +5796,17 @@
             }, { passive: true });
         })();
 
+        // Debounces #searchInput's oninput by ~150ms so a burst of keystrokes
+        // doesn't fire a renderRoster() per keystroke; the rosterRenderToken
+        // check above still guards against any that do overlap.
+        let rosterRenderDebounceTimer = null;
+        function debouncedRenderRoster() {
+            clearTimeout(rosterRenderDebounceTimer);
+            rosterRenderDebounceTimer = setTimeout(renderRoster, 150);
+        }
+
         async function renderRoster() {
+            const token = ++rosterRenderToken;
             const query = document.getElementById('searchInput').value.toLowerCase().trim();
             const container = document.getElementById('rosterList');
             container.innerHTML = '';
@@ -5829,6 +5844,7 @@
                 getTrackHonorsMap(),
                 getPostHSBestsMap()
             ]);
+            if (token !== rosterRenderToken) return;
 
             rosterFilteredItems = filtered;
             rosterRenderedCount = 0;
@@ -7099,6 +7115,7 @@
         // clears every one of those caches (cache + its in-flight-request
         // dedup promise) so a manual sync actually re-fetches everything.
         function clearSecondaryDataCaches() {
+            newsMapCache.size = -1;          newsNameCache.size = -1;          coachingMapCache.size = -1;
             coachHistoryCache = null;        coachHistoryPromise = null;
             coachesCache = null;             coachesFetchPromise = null;
             xcLeagueCountsPromise = null;
@@ -8708,7 +8725,7 @@
                         confidence: 'Confirmed', notes: 'Coach history supplied directly by Joey Beall'
                     }));
 
-                    const withoutJoey = parsed.filter(r => r.name.toLowerCase().replace(/\\s+/g, ' ').trim() !== 'joey beall');
+                    const withoutJoey = parsed.filter(r => r.name.toLowerCase().replace(/\s+/g, ' ').trim() !== 'joey beall');
                     coachHistoryCache = withoutJoey.concat(joeyHistory);
                     return coachHistoryCache;
                 } finally {
@@ -8824,18 +8841,27 @@
             const unsure = r => /unsure/i.test(r.confidence) ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : '';
 
             // One card per head coach. Pair assistant stints with that coach's
-            // matching boys/girls + sport role, while keeping assistant-only coaches below.
+            // matching sport + name, while keeping assistant-only coaches below.
+            const normName = n => String(n || '').replace(/\s+/g, ' ').trim().toLowerCase();
             const byName = {};
-            heads.forEach(r => { (byName[r.name] = byName[r.name] || []).push(r); });
-            const assistantKey = r => `${r.name.toLowerCase()}|${r.sport}|${(r.genders || []).slice().sort().join('')}`;
-            const pairedAssistantKeys = new Set();
-            const people = Object.keys(byName).map(name => {
+            heads.forEach(r => {
+                const k = normName(r.name);
+                (byName[k] = byName[k] || { name: r.name, rows: [] });
+                byName[k].rows.push(r);
+            });
+            const pairedAssistants = new Set();
+            const people = Object.keys(byName).map(key => {
+                const name = byName[key].name;
                 // Show each coach's most recent appointment first, and order the
                 // overall history from present/recent at the top to older coaches below.
-                const st = byName[name].slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
-                const assistants = others.filter(r => r.role === 'assistant' && r.name.toLowerCase() === name.toLowerCase() && r.sport === sport && st.some(h => h.sport === r.sport && (h.genders || []).slice().sort().join('') === (r.genders || []).slice().sort().join('')))
+                const st = byName[key].rows.slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
+                // Pairing is by normalized name + sport only — renderCoachHistory() already
+                // filters `shown` by coachGender, so matching genders too would hide
+                // assistant years recorded under a different combined/boys-girls split
+                // than the head stint (e.g. ['M','F'] not pairing with ['M']).
+                const assistants = others.filter(r => r.role === 'assistant' && normName(r.name) === key && r.sport === sport)
                     .sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
-                assistants.forEach(r => pairedAssistantKeys.add(assistantKey(r)));
+                assistants.forEach(r => pairedAssistants.add(r));
                 const latest = Math.max(...st.map(r => r.end || 9999));
                 return { name, st, assistants, latest };
             }).sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
@@ -8853,7 +8879,7 @@
                     <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span style="font-size:11px;color:var(--text-muted);">Counting…</span></div>
                 </div>`;
             });
-            const unpairedOthers = others.filter(r => r.role !== 'assistant' || !pairedAssistantKeys.has(assistantKey(r)));
+            const unpairedOthers = others.filter(r => !pairedAssistants.has(r));
             if (unpairedOthers.length) {
                 const sorted = unpairedOthers.slice().sort((a, b) => (b.start ?? -1) - (a.start ?? -1));
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
@@ -8959,7 +8985,7 @@
             try {
                 const target = COACH_PROFILE_ALIASES[name] || name;
                 const k = displayName(target).toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
-                return getNewsNameLookup().map.get(k) || null;
+                return getNewsNameMap().map.get(k) || null;
             } catch (e) { return null; }
         }
 
@@ -9019,7 +9045,26 @@
                 return out.join('');
             }).join('');
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
-                <div class="card-coached-title">🎽 Coached at Perry ›</div>${lines}</div>`;
+                <div class="card-coached-title">⏱️ Coached at Perry ›</div>${lines}</div>`;
+        }
+
+        let coachingMapCache = { size: -1, map: null };
+        // Builds (and caches) athleteName -> coachingBlockHtml once per
+        // coachHistoryCache/athletes load, instead of recomputing coachingBlockHtml()
+        // (which scans every coach row) for every single athlete card.
+        function getCoachingHtmlMap(rows) {
+            const size = rows.length + Object.keys(athletes || {}).length;
+            if (coachingMapCache.size === size && coachingMapCache.map) return coachingMapCache.map;
+            const map = new Map();
+            const confirmed = rows.filter(r => !/unsure/i.test(r.confidence));
+            Object.values(athletes || {}).forEach(a => {
+                const mine = confirmed.filter(r => coachProfileName(r.name) === a.name);
+                if (!mine.length) return;
+                const html = coachingBlockHtml(a, rows);
+                if (html) map.set(a.name, html);
+            });
+            coachingMapCache = { size, map };
+            return map;
         }
 
         // Fills the "Coached at Perry" boxes on any athlete cards that are on screen
@@ -9029,11 +9074,10 @@
                 const slots = (root || document).querySelectorAll('.card-coached-slot:not([data-done])');
                 if (!slots.length) return;
                 const rows = await fetchCoachHistory();
+                const htmlMap = getCoachingHtmlMap(rows);
                 slots.forEach(el => {
                     el.dataset.done = '1';
-                    const a = athletes[el.dataset.athlete] || Object.values(athletes).find(x => x.name === el.dataset.athlete);
-                    if (!a) return;
-                    const html = coachingBlockHtml(a, rows);
+                    const html = htmlMap.get(el.dataset.athlete);
                     if (html) el.innerHTML = html;
                 });
             } catch (e) { /* the coaching line is optional */ }
@@ -9551,10 +9595,13 @@
         // news-render.js), so the post composer preview isn't affected.
         // Names shared by two different athletes are left as plain text.
         const NEWS_LINK_ATHLETES = true;
-        let newsNameCache = { size: -1, map: null, re: null };
-        function getNewsNameLookup() {
+        let newsMapCache = { size: -1, map: null, initialsFirst: null };
+        // Builds (and caches) just the Map of unique normalized athlete names ->
+        // canonical name. Cheap, and all coachProfileName() needs — it has no
+        // reason to pay for compiling the news-linking RegExp below.
+        function getNewsNameMap() {
             const all = Object.values(athletes || {});
-            if (newsNameCache.size === all.length && newsNameCache.re) return newsNameCache;
+            if (newsMapCache.size === all.length && newsMapCache.map) return newsMapCache;
             const owners = new Map();   // lowercase, dot-free name -> Set of athlete names
             const initialsFirst = new Set();   // names that start with initials, like "JD Horton" or "TJ Owens"
             all.forEach(a => {
@@ -9569,6 +9616,13 @@
             });
             const map = new Map();
             owners.forEach((set, k) => { if (set.size === 1) map.set(k, [...set][0]); });
+            newsMapCache = { size: all.length, map, initialsFirst };
+            return newsMapCache;
+        }
+        let newsNameCache = { size: -1, map: null, re: null };
+        function getNewsNameLookup() {
+            const { size, map, initialsFirst } = getNewsNameMap();
+            if (newsNameCache.size === size && newsNameCache.re) return newsNameCache;
             const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             // "JD Horton" also matches "J.D. Horton" (dots after initials are optional)
             const keys = [...map.keys()].sort((a, b) => b.length - a.length).map(k => {
@@ -9578,7 +9632,7 @@
             });
             let re = null;
             try { if (keys.length) re = new RegExp('\\b(?:' + keys.join('|') + ')\\b', 'gi'); } catch (e) { re = null; }
-            newsNameCache = { size: all.length, map, re };
+            newsNameCache = { size, map, re };
             return newsNameCache;
         }
         function linkNewsAthletes(root) {
