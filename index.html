@@ -8897,10 +8897,37 @@
 
             let html = `<div class="accomp-gender-divider">${sport === 'xc' ? 'Cross Country' : 'Track'}</div>`;
             html += `<div class="records-subhead">Head coaches</div>`;
+            const sportLabel = sport === 'xc' ? 'Cross Country' : 'Track';
             people.forEach((p, i) => {
                 const id = `coachcredit-${sport}-${i}`;
                 jobs.push({ id, stretches: p.st });
-                const lines = p.st.map(r => `<div>${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
+                // Merge this coach's head-coaching rows into one continuous year
+                // range per gender (Boys / Girls) instead of one line per row
+                // exactly as entered — so a coach who led both programs together
+                // for some years and just one gender for others reads as a single
+                // Boys total + a single Girls total (as Mizicko's entry already
+                // does), rather than a "Boys & Girls" line for some years and a
+                // separate single-gender line for others.
+                const cur = new Date().getFullYear();
+                const byGender = { M: { years: new Set(), open: false, unsure: false, any: false }, F: { years: new Set(), open: false, unsure: false, any: false } };
+                p.st.forEach(r => {
+                    if (!r.start) return;
+                    const isUnsure = /unsure/i.test(r.confidence);
+                    (r.genders || []).forEach(g => {
+                        if (!byGender[g]) return;
+                        byGender[g].any = true;
+                        for (let y = r.start; y <= (r.end || cur); y++) byGender[g].years.add(y);
+                        if (!r.end) byGender[g].open = true;
+                        if (isUnsure) byGender[g].unsure = true;
+                    });
+                });
+                const lines = ['M', 'F'].filter(g => byGender[g].any).map(g => {
+                    const years = Array.from(byGender[g].years).sort((a, b) => a - b);
+                    const n = years.length;
+                    const range = coachYearRuns(years, byGender[g].open);
+                    const label = `${g === 'M' ? 'Boys' : 'Girls'} Head Coach · ${sportLabel}`;
+                    return `<div>${homeEsc(label)} · ${range} (${n} season${n === 1 ? '' : 's'})${byGender[g].unsure ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : ''}</div>`;
+                }).join('');
                 const assistantLines = p.assistants.map(r => `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
                     <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
