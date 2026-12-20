@@ -1687,10 +1687,13 @@
                 }
             }));
 
-            results.forEach(result => {
-                if (!result) return;
+            for (const result of results) {
+                if (!result) continue;
+                // Each season sheet is a sizeable chunk of work. Pausing for an instant between them lets
+                // taps and scrolls get through instead of the whole page locking up until all are done.
+                await new Promise(r => setTimeout(r, 0));
                 let { year, rows } = result;
-                if (!rows || rows.length < 2) return;
+                if (!rows || rows.length < 2) continue;
 
                 let header = rows[0];
 
@@ -1792,7 +1795,7 @@
                         parsed[key].seasons[year] = [{ meet: 'Season points', _pts: total, _pointsOnly: true }];
                     }
                 }
-            });
+            }
 
             return parsed;
         }
@@ -9205,11 +9208,11 @@
         }
 
         // The athlete a coach name belongs to (null if no unique match)
-        function coachProfileName(name) {
+        function coachProfileName(name, nameMap) {
             try {
                 const target = COACH_PROFILE_ALIASES[name] || name;
                 const k = displayName(target).toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
-                return getNewsNameMap().map.get(k) || null;
+                return (nameMap || getNewsNameMap().map).get(k) || null;
             } catch (e) { return null; }
         }
 
@@ -9237,8 +9240,9 @@
         }
 
         // The "Coached at Perry" box for one athlete ('' if they never coached). Rows marked Unsure are left off.
-        function coachingBlockHtml(athlete, rows) {
-            const mine = rows.filter(r => !/unsure/i.test(r.confidence) && coachProfileName(r.name) === athlete.name);
+        function coachingBlockHtml(athlete, rows, preMatched) {
+            const mine = preMatched ? rows.filter(r => !/unsure/i.test(r.confidence))
+                                    : rows.filter(r => !/unsure/i.test(r.confidence) && coachProfileName(r.name) === athlete.name);
             if (!mine.length) return '';
             // One block per program (Boys / Girls / Boys & Girls). Head coaching lines come first,
             // then that program's assistant (and other) lines indented underneath, XC before Track.
@@ -9304,14 +9308,26 @@
         // coachHistoryCache/athletes load, instead of recomputing coachingBlockHtml()
         // (which scans every coach row) for every single athlete card.
         function getCoachingHtmlMap(rows) {
-            const size = rows.length + Object.keys(athletes || {}).length;
+            let athleteCount = 0;
+            for (const k in (athletes || {})) athleteCount++;
+            const size = rows.length + athleteCount;
             if (coachingMapCache.size === size && coachingMapCache.map) return coachingMapCache.map;
             const map = new Map();
-            const confirmed = rows.filter(r => !/unsure/i.test(r.confidence));
-            Object.values(athletes || {}).forEach(a => {
-                const mine = confirmed.filter(r => coachProfileName(r.name) === a.name);
-                if (!mine.length) return;
-                const html = coachingBlockHtml(a, rows);
+            // Match each coach row to its athlete ONCE (rows are few), then build a box only for athletes who coached.
+            // The old version tested every athlete against every coach row, which froze the page on first profile open.
+            const nameMap = getNewsNameMap().map;
+            const byAthlete = new Map();
+            rows.forEach(r => {
+                if (/unsure/i.test(r.confidence)) return;
+                const canon = coachProfileName(r.name, nameMap);
+                if (!canon) return;
+                if (!byAthlete.has(canon)) byAthlete.set(canon, []);
+                byAthlete.get(canon).push(r);
+            });
+            byAthlete.forEach((mine, canon) => {
+                const a = (athletes || {})[canon] || Object.values(athletes || {}).find(x => x.name === canon);
+                if (!a) return;
+                const html = coachingBlockHtml(a, mine, true);
                 if (html) map.set(a.name, html);
             });
             coachingMapCache = { size, map };
@@ -9851,8 +9867,11 @@
         // canonical name. Cheap, and all coachProfileName() needs — it has no
         // reason to pay for compiling the news-linking RegExp below.
         function getNewsNameMap() {
+            // Count without building an array: this runs on every coachProfileName() call.
+            let count = 0;
+            for (const k in (athletes || {})) count++;
+            if (newsMapCache.size === count && newsMapCache.map) return newsMapCache;
             const all = Object.values(athletes || {});
-            if (newsMapCache.size === all.length && newsMapCache.map) return newsMapCache;
             const owners = new Map();   // lowercase, dot-free name -> Set of athlete names
             const initialsFirst = new Set();   // names that start with initials, like "JD Horton" or "TJ Owens"
             all.forEach(a => {
