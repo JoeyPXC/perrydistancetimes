@@ -2707,7 +2707,7 @@
         // While the background loader is pulling in event sheets it sets this flag so each
         // sheet only ingests its rows; the (expensive) duplicate-merge and full ranking
         // recalculation then run ONCE at the end instead of once per sheet.
-        let eventBatchMode = false;
+        let eventBatchMode = 0;   // counter (not boolean) so overlapping batch loaders don't switch it off early
         function ingestExtraEvent(key) {
             const r = extraEventRows[key];
             if (!r) return;
@@ -2772,14 +2772,14 @@
             // Load a few sheets at a time (not all ~dozens at once) and give the browser a
             // chance to handle taps/scrolls between groups. Merge + rank + render happen once.
             const jobs = [...todo.map(d => () => loadExtraEvent(d)), ...hist.map(h => () => loadHistoricalEvent(h))];
-            eventBatchMode = true;
+            eventBatchMode++;
             try {
                 const CONCURRENCY = 3;
                 for (let i = 0; i < jobs.length; i += CONCURRENCY) {
                     await Promise.all(jobs.slice(i, i + CONCURRENCY).map(j => j().catch(() => {})));
                     await yieldToBrowser();
                 }
-            } finally { eventBatchMode = false; }
+            } finally { eventBatchMode--; }
             mergeDuplicateAthletes(athletes);
             recalculateAllRankings();
             renderLeaderboard();
@@ -9064,13 +9064,29 @@
             // once: that burst of network + ranking work was the main source of
             // the Coaches-page pause on slower phones.
             await new Promise(resolve => setTimeout(resolve, 0));
+            // Warm the shared data in parallel (instead of the first coach waiting on each in turn)
+            // and load missing event sheets 3 at a time. Merge + re-rank once afterwards, rather
+            // than re-ranking everyone after every single sheet — that was the slow part.
             try {
                 const todo = EVENT_DEFS.filter(d => !d.builtin && eventIsShown(d) && (d.boysUrl || d.girlsUrl) && !isEventLoaded(d.key));
-                for (const def of todo) {
-                    if (token !== coachHistoryToken || coachView !== 'history') return;
-                    try { await loadExtraEvent(def); } catch (e) {}
-                    await new Promise(resolve => setTimeout(resolve, 0));
+                const warm = Promise.all([
+                    getXcLeagueCounts(),
+                    getTrackChampsData('M'), getTrackChampsData('F'),
+                    getStateQualifiersData('M'), getStateQualifiersData('F')
+                ].map(p => Promise.resolve(p).catch(() => {})));
+                if (todo.length) {
+                    eventBatchMode++;
+                    try {
+                        for (let i = 0; i < todo.length; i += 3) {
+                            if (token !== coachHistoryToken || coachView !== 'history') return;
+                            await Promise.all(todo.slice(i, i + 3).map(d => loadExtraEvent(d).catch(() => {})));
+                            await new Promise(resolve => setTimeout(resolve, 0));
+                        }
+                    } finally { eventBatchMode--; }
+                    mergeDuplicateAthletes(athletes);
+                    recalculateAllRankings();
                 }
+                await warm;
             } catch (e) {}
             const progCache = {};
             for (const job of jobs) {
