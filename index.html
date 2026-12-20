@@ -2690,12 +2690,16 @@
             }
         }
 
+        // While the background loader is pulling in event sheets it sets this flag so each
+        // sheet only ingests its rows; the (expensive) duplicate-merge and full ranking
+        // recalculation then run ONCE at the end instead of once per sheet.
+        let eventBatchMode = false;
         function ingestExtraEvent(key) {
             const r = extraEventRows[key];
             if (!r) return;
             ingestEventRows(athletes, key, r.M, 'M', extraLayouts[key]);
             ingestEventRows(athletes, key, r.F, 'F', extraLayouts[key]);
-            mergeDuplicateAthletes(athletes);
+            if (!eventBatchMode) mergeDuplicateAthletes(athletes);
         }
         function applyExtraEvents() { Object.keys(extraEventRows).forEach(ingestExtraEvent); }
         function resetExtraEvents() { Object.keys(extraEventRows).forEach(k => delete extraEventRows[k]); }
@@ -2718,7 +2722,7 @@
                 disambiguateSameNames([{ rows: M, gender: 'M', layout: 'track' }, { rows: F, gender: 'F', layout: 'track' }]);
                 extraEventRows[def.key] = { M, F };
                 ingestExtraEvent(def.key);
-                recalculateAllRankings();
+                if (!eventBatchMode) recalculateAllRankings();
             }).finally(() => { delete extraEventPromises[def.key]; });
             return extraEventPromises[def.key];
         }
@@ -2746,13 +2750,26 @@
             return extraEventPromises[dk];
         }
 
+        const yieldToBrowser = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 0)));
         async function backgroundLoadVisibleEvents() {
             const todo = EVENT_DEFS.filter(d => !d.builtin && eventIsShown(d) && (d.boysUrl || d.girlsUrl) && !isEventLoaded(d.key));
             const hist = HISTORICAL_EVENTS.filter(h => !isEventLoaded(h.dataKey));
             if (!todo.length && !hist.length) return;
-            await Promise.all([...todo.map(loadExtraEvent), ...hist.map(loadHistoricalEvent)]);
+            // Load a few sheets at a time (not all ~dozens at once) and give the browser a
+            // chance to handle taps/scrolls between groups. Merge + rank + render happen once.
+            const jobs = [...todo.map(d => () => loadExtraEvent(d)), ...hist.map(h => () => loadHistoricalEvent(h))];
+            eventBatchMode = true;
+            try {
+                const CONCURRENCY = 3;
+                for (let i = 0; i < jobs.length; i += CONCURRENCY) {
+                    await Promise.all(jobs.slice(i, i + CONCURRENCY).map(j => j().catch(() => {})));
+                    await yieldToBrowser();
+                }
+            } finally { eventBatchMode = false; }
+            mergeDuplicateAthletes(athletes);
             recalculateAllRankings();
             renderLeaderboard();
+            await yieldToBrowser();
             await renderRoster();
         }
 
@@ -6980,21 +6997,35 @@
         }
 
         function parseCSVText(text) {
-            let rows = [], insideQuoteRow = [], inQuotes = false, currentField = '';
-            for (let i = 0; i < text.length; i++) {
-                let char = text[i], nextChar = text[i+1];
-                if (char === '"') {
-                    if (inQuotes && nextChar === '"') { currentField += '"'; i++; } else { inQuotes = !inQuotes; }
-                } else if (char === ',' && !inQuotes) {
-                    insideQuoteRow.push(currentField.trim()); currentField = '';
-                } else if ((char === '\r' || char === '\n') && !inQuotes) {
-                    if (char === '\r' && nextChar === '\n') i++;
-                    insideQuoteRow.push(currentField.trim());
-                    if (insideQuoteRow.join('').trim() !== '') rows.push(insideQuoteRow);
-                    insideQuoteRow = []; currentField = '';
-                } else { currentField += char; }
+            // Same output as the old char-by-char parser, but jumps straight to the next
+            // special character with indexOf/regex instead of appending one char at a time.
+            // This runs on ~40 sheets at startup, so it matters on phones.
+            const rows = [], n = text.length, re = /[",\r\n]/g;
+            let row = [], field = '', i = 0, inQuotes = false;
+            while (i < n) {
+                if (inQuotes) {
+                    const q = text.indexOf('"', i);
+                    if (q === -1) { field += text.slice(i); i = n; break; }
+                    field += text.slice(i, q);
+                    if (text[q + 1] === '"') { field += '"'; i = q + 2; } else { inQuotes = false; i = q + 1; }
+                } else {
+                    re.lastIndex = i;
+                    const m = re.exec(text);
+                    if (!m) { field += text.slice(i); i = n; break; }
+                    field += text.slice(i, m.index);
+                    const c = m[0];
+                    i = m.index + 1;
+                    if (c === '"') { inQuotes = true; }
+                    else if (c === ',') { row.push(field.trim()); field = ''; }
+                    else {
+                        if (c === '\r' && text[i] === '\n') i++;
+                        row.push(field.trim());
+                        if (row.join('').trim() !== '') rows.push(row);
+                        row = []; field = '';
+                    }
+                }
             }
-            if (currentField.trim() !== '' || insideQuoteRow.length > 0) { insideQuoteRow.push(currentField.trim()); rows.push(insideQuoteRow); }
+            if (field.trim() !== '' || row.length > 0) { row.push(field.trim()); rows.push(row); }
             return rows;
         }
 
@@ -7387,11 +7418,18 @@
             // couple seconds later.
             const eventsReady = loadEventsSheet();   // builds the event dropdown; runs alongside the leaderboards
             try { await fetchLiveGoogleSheets(false); } catch (e) { console.warn('Roster load failed', e); }
-            getXCHistoryData();
-            getTrackHistoryData(); // prefetch all 24 tabs (boys+girls) so cards open instantly
-            getResultsLog();
-            // remaining events load quietly in the background; rosterFullyLoaded resolves when they're in
-            eventsReady.then(backgroundLoadVisibleEvents).catch(() => {}).finally(() => rosterFullyLoadedResolve());
+            // Remaining events load quietly in the background; rosterFullyLoaded resolves when they're in.
+            // The big history prefetch (~30 CSVs to download + parse) waits until that is done and the
+            // browser is idle, and runs one piece at a time, so the page stays tappable right after a refresh.
+            // (Opening a card before then still works — each loader fetches on demand.)
+            eventsReady.then(backgroundLoadVisibleEvents).catch(() => {}).finally(async () => {
+                rosterFullyLoadedResolve();
+                try {
+                    await yieldToBrowser(); await getXCHistoryData();
+                    await yieldToBrowser(); await getTrackHistoryData();
+                    await yieldToBrowser(); await getResultsLog();
+                } catch (e) {}
+            });
         });
 
 
