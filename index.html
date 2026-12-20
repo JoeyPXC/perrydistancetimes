@@ -9012,9 +9012,14 @@
                 // filters `shown` by coachGender, so matching genders too would hide
                 // assistant years recorded under a different combined/boys-girls split
                 // than the head stint (e.g. ['M','F'] not pairing with ['M']).
-                const assistants = others.filter(r => r.role === 'assistant' && normName(r.name) === key && r.sport === sport)
+                // Everything else this person coached goes under their head lines, newest first: their
+                // non-head stints in this sport (any role) plus everything they did in the other sport,
+                // so e.g. a head girls coach who used to assist the boys team shows both on one card.
+                const sameSportOthers = others.filter(r => normName(r.name) === key && r.sport === sport);
+                const otherSport = rows.filter(r => r.sport !== sport && normName(r.name) === key);
+                const assistants = sameSportOthers.concat(otherSport)
                     .sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
-                assistants.forEach(r => pairedAssistants.add(r));
+                sameSportOthers.forEach(r => pairedAssistants.add(r));
                 const latest = Math.max(...st.map(r => r.end || 9999));
                 return { name, st, assistants, latest };
             }).sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
@@ -9482,7 +9487,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-20 v4';
+        const BUILD_ID = '2026-12-20 v5';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
