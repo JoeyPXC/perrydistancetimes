@@ -2182,6 +2182,21 @@
                 await renderRoster();
                 const card = document.querySelector('#rosterList .athlete-card.expanded');
                 if (card) card.scrollIntoView({ block: 'start' });
+                // Things above the card (like coaching boxes on other cards) can fill in a moment later and
+                // nudge it out of place, so line it up again shortly after, unless the person has already
+                // started scrolling.
+                const list = document.getElementById('rosterList');
+                let moved = false;
+                const stop = () => { moved = true; };
+                if (list) {
+                    list.addEventListener('touchstart', stop, { once: true, passive: true });
+                    list.addEventListener('wheel', stop, { once: true, passive: true });
+                }
+                [400, 1200].forEach(ms => setTimeout(() => {
+                    if (moved) return;
+                    const c = document.querySelector('#rosterList .athlete-card.expanded');
+                    if (c) c.scrollIntoView({ block: 'start' });
+                }, ms));
             }, 50);
         }
 
