@@ -7354,7 +7354,10 @@
                 if (count > 0) {
                     athletes = updatedAthletes;
                     mergeDuplicateAthletes(athletes);
-                    localStorage.setItem('perry_athlete_db_v20', JSON.stringify(athletes));
+                    // Saving the offline copy is nice-to-have: if the phone's storage is full this
+                    // must not stop the leaderboard and roster below from updating.
+                    try { localStorage.setItem('perry_athlete_db_v20', JSON.stringify(athletes)); }
+                    catch (storageErr) { console.warn('Could not save offline copy of athlete data', storageErr); }
                     applyExtraEvents();   // events beyond the original four (not saved to the cached copy)
                     
                     recalculateAllRankings();
@@ -7395,7 +7398,7 @@
                     const timeStr = now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
                     const el = document.getElementById('syncTimestamp');
                     if (el) el.textContent = 'Synced ' + timeStr;
-                    localStorage.setItem('perry_last_sync', now.toISOString());
+                    try { localStorage.setItem('perry_last_sync', now.toISOString()); } catch (storageErr) {}
                     if (isManualClick) showMessage("Successfully updated team files!");
                 }
             } catch(e) {
@@ -10869,7 +10872,16 @@
 
         let trackChampsData = { M: null, F: null };
 
-        async function getTrackChampsData(gender) {
+        // Wrapper so two callers asking at the same moment share one download.
+        const trackChampsPromise = {};
+        function getTrackChampsData(gender) {
+            if (trackChampsData[gender]) return Promise.resolve(trackChampsData[gender]);
+            if (!trackChampsPromise[gender]) {
+                trackChampsPromise[gender] = loadTrackChampsData(gender).finally(() => { delete trackChampsPromise[gender]; });
+            }
+            return trackChampsPromise[gender];
+        }
+        async function loadTrackChampsData(gender) {
             if (trackChampsData[gender]) return trackChampsData[gender];
             const url = TRACK_CHAMPS_CSV_URLS[gender];
             if (!url) return null;
