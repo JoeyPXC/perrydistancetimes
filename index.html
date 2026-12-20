@@ -753,16 +753,9 @@
             .col-record-year { width:38px; font-size:11px; }
             .col-sq-year { width:42px; font-size:11px; }
             .col-sq-place { width:64px; font-size:11px; }
-            /* Relay rows stack multiple names in one cell. On narrow screens
-               a longer name wraps to 2 lines while shorter names on the same
-               row stay at 1 — reserving 2 lines for every name in that stack
-               keeps the legs evenly spaced instead of looking ragged. Only
-               applies to cells with more than one name (relays); single-name
-               individual-qualifier rows are untouched. */
-            .col-sq-athletes:has(.records-name-line ~ .records-name-line) .records-name-line,
-            .col-record-holder:has(.records-name-line ~ .records-name-line) .records-name-line {
-                min-height: 2.8em;
-            }
+            /* Relay and tie rows stack several names in one cell. They used to reserve two lines per name on
+               narrow screens, which spread the names far apart and out of line with the years, so
+               the records and state qualifier tables now keep normal single-line spacing. */
         }
 
         /* ── Track State Qualifiers ──────────────────────────────────── */
@@ -9489,7 +9482,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-20 v2';
+        const BUILD_ID = '2026-12-20 v4';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
