@@ -867,6 +867,10 @@
         .home-sync-status.show { display: flex; }
         .home-sync-spinner { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: perrySpin 0.9s linear infinite; }
         @media (prefers-reduced-motion: reduce) { .home-sync-spinner { animation: none; } }
+        /* "Loading stats…" shown on each coach card until its totals are calculated */
+        .coach-stats-loading { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+        .coach-stats-spinner { width: 10px; height: 10px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; opacity: 0.6; animation: perrySpin 0.9s linear infinite; }
+        @media (prefers-reduced-motion: reduce) { .coach-stats-spinner { animation: none; } }
         .home-overlay .checker-border, .home-overlay .site-footer { flex-shrink: 0; }
         .home-overlay .checker-border-footer { margin-top: auto; }
         .home-body { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; box-sizing: border-box; }
@@ -8994,7 +8998,7 @@
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
                     <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
                     <div class="coach-pos">${lines}${assistantLines}</div>
-                    <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span style="font-size:11px;color:var(--text-muted);">Counting…</span></div>
+                    <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span class="coach-stats-loading"><span class="coach-stats-spinner"></span>Loading stats…</span></div>
                 </div>`;
             });
             const unpairedOthers = others.filter(r => !pairedAssistants.has(r));
