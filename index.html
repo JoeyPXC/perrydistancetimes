@@ -9068,7 +9068,8 @@
             });
             const unpairedOthers = others.filter(r => !pairedAssistants.has(r));
             if (unpairedOthers.length) {
-                const sorted = unpairedOthers.slice().sort((a, b) => (b.start ?? -1) - (a.start ?? -1));
+                // Current coaches (no end year) first, then by most recent last year; ties go to whoever started earliest.
+                const sorted = unpairedOthers.slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (a.start ?? 9999) - (b.start ?? 9999));
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
                     sorted.map(r => `<div data-coach="${homeEsc(r.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
                         <strong>${coachNameHtml(r.name)}</strong>${r.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(r.specialty)}</span>` : ''}
@@ -9488,7 +9489,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-20 v1';
+        const BUILD_ID = '2026-12-20 v2';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
