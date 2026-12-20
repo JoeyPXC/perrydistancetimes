@@ -933,7 +933,7 @@
                     const add = u => { if (u) list.push(strip(u)); };
                     [XC_ALL_TIME_HISTORY_URL, GIRLS_XC_ALL_TIME_HISTORY_URL, XC_AVERAGES_CSV_URL, GIRLS_XC_AVERAGES_CSV_URL,
                      TRACK_HONORS_CSV_URL, YEAR_BY_YEAR_CSV_URL, GIRLS_YEAR_BY_YEAR_CSV_URL, HISTORY_DOC_URL,
-                     BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_INDOOR_RECORDS_CSV_URL, GIRLS_INDOOR_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL,
+                     BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_INDOOR_RECORDS_CSV_URL, GIRLS_INDOOR_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL, MIDDLE_SCHOOL_RECORDS_CSV_URL,
                      GIRLS_STATE_QUALIFIERS_CSV_URL, COLLEGE_BOYS_CSV_URL, COLLEGE_GIRLS_CSV_URL, COLLEGE_LOGOS_CSV_URL,
                      OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL,
                      ...Object.values(TRACK_CHAMPS_CSV_URLS), COACH_HISTORY_CSV_URL].forEach(add);
@@ -1544,6 +1544,9 @@
         const BOYS_INDOOR_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTsVHSi1eWgI67Bwqf49Bpi6ZnrpJFge7uqT-JRxWR-bGShZjhg6sVcaQxXPVcCoaMyGX25XNc11QSI/pub?gid=0&single=true&output=csv';
         const GIRLS_INDOOR_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTsVHSi1eWgI67Bwqf49Bpi6ZnrpJFge7uqT-JRxWR-bGShZjhg6sVcaQxXPVcCoaMyGX25XNc11QSI/pub?gid=1497978196&single=true&output=csv';
         const GIRLS_TRACK_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSdcgNkYDxUyeHu1x9yc8CeF57ppj--gDz8X46J_sfnsy6Yudu1JeCD_VwoZVWh65ahAcU82gRCAu_z/pub?gid=1497978196&single=true&output=csv';
+        // Edison Middle School outdoor records: boys on the left half of the sheet, girls on the right.
+        const MIDDLE_SCHOOL_RECORDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQEOUR9gp2AFdtzyi0G6xIYB5IlKR5JyoFRF18wZTf_OnbXLUdV8qnXTlDrJ7FzRwJy1xdzaYe0RP6I/pub?gid=0&single=true&output=csv';
+        let middleSchoolRecordsCache = null, middleSchoolRecordsPromise = null;
         const BOYS_STATE_QUALIFIERS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRN9PaVUE5ruvLmir1jNRHlNRd41KvEjuTZe79pTKUGJBJOgVMeas9lRzDmCp-h45lQCaTJoDbqAy2-/pub?gid=769413748&single=true&output=csv';
         const GIRLS_STATE_QUALIFIERS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRN9PaVUE5ruvLmir1jNRHlNRd41KvEjuTZe79pTKUGJBJOgVMeas9lRzDmCp-h45lQCaTJoDbqAy2-/pub?gid=122101465&single=true&output=csv';
 
@@ -7206,6 +7209,7 @@
             indoorRecordsCache = { M: null, F: null };
             trackRecordsCache = { M: null, F: null };
             trackRecordsFetchPromise = { M: null, F: null };
+            middleSchoolRecordsCache = null; middleSchoolRecordsPromise = null;
             stateQualifiersCache = { M: null, F: null };
             stateQualifiersFetchPromise = { M: null, F: null };
             // Each nav tab (Year-by-Year, Alumni, Accomplishments, Track
@@ -10790,12 +10794,111 @@
                 </div>`;
         }
 
+        // ── Middle School Records (Edison, outdoor) ─────────────────────
+        // One sheet: columns A-D are the boys (EVENT, NAME, RECORD, DATE), E-H the girls.
+        // Tolerant of how names were typed: one name per line, names separated by runs of
+        // spaces, or (for relays) names just run together with single spaces.
+        function parseMiddleSchoolSide(cells) {
+            const isDash = v => !v || /^[-\u2013\u2014]+$/.test(String(v).trim());
+            const event = String(cells[0] || '').replace(/\s+/g, ' ').trim();
+            const nameRaw = String(cells[1] || '').trim(), recRaw = String(cells[2] || '').trim(), dateRaw = String(cells[3] || '').trim();
+            if (!event || isDash(nameRaw) || isDash(recRaw)) return [];
+            const isRelay = /relay/i.test(event);
+
+            let names = [];
+            nameRaw.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(line => {
+                line.replace(/\)\s+(?=\S)/g, ')  ')            // "Name (8 lb) Other Name" -> two names
+                    .split(/\s{2,}|\t+/)
+                    .map(x => x.trim().replace(/,$/, '').trim()).filter(Boolean)
+                    .forEach(x => names.push(x));
+            });
+            // Relay still not 4 names? Names were run together with single spaces: split 4+ word chunks into first/last pairs.
+            if (isRelay && names.length !== 4) {
+                const pairs = [];
+                names.forEach(n => {
+                    const w = n.split(/\s+/);
+                    if (w.length >= 4 && w.length % 2 === 0) { for (let k = 0; k < w.length; k += 2) pairs.push(w[k] + ' ' + w[k + 1]); }
+                    else pairs.push(n);
+                });
+                names = pairs;
+            }
+            const years = dateRaw.match(/\d{4}/g) || (dateRaw ? [dateRaw] : []);
+            const recLines = recRaw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const fmt = m => formatOver60ForLabel(m, event);
+
+            // Two records in one row (e.g. the girls' 8 lb / 6 lb shot put) become separate events.
+            if (recLines.length > 1 && names.length === recLines.length) {
+                return recLines.map((rec, i) => {
+                    const paren = names[i].match(/\(([^)]*)\)/);
+                    return {
+                        event: event + (paren ? ' (' + paren[1].trim() + ')' : ''),
+                        names: [names[i].replace(/\s*\([^)]*\)\s*/g, ' ').trim()],
+                        record: fmt(rec),
+                        years: [years[i] || years[0] || '']
+                    };
+                });
+            }
+            return [{ event, names, record: fmt(recLines.join(' / ')), years }];
+        }
+
+        function parseMiddleSchoolRecords(rows) {
+            const out = { M: [], F: [] };
+            const h = (rows || []).findIndex(r => String((r && r[0]) || '').trim().toLowerCase() === 'event');
+            if (h === -1) return out;
+            for (let i = h + 1; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row) continue;
+                out.M.push(...parseMiddleSchoolSide(row.slice(0, 4)));
+                out.F.push(...parseMiddleSchoolSide(row.slice(4, 8)));
+            }
+            return out;
+        }
+
+        // Fetches the sheet once and shares it between the boys and girls tables. null on failure.
+        async function getMiddleSchoolRecords(gender) {
+            if (!middleSchoolRecordsPromise) {
+                middleSchoolRecordsPromise = (async () => {
+                    try {
+                        const res = await fetch(cacheBustUrl(MIDDLE_SCHOOL_RECORDS_CSV_URL));
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        middleSchoolRecordsCache = parseMiddleSchoolRecords(parseCSVText(await res.text()));
+                        return middleSchoolRecordsCache;
+                    } catch (e) {
+                        console.error('Middle school records fetch error:', e);
+                        middleSchoolRecordsPromise = null;
+                        return null;
+                    }
+                })();
+            }
+            const all = await middleSchoolRecordsPromise;
+            return all ? all[gender === 'F' ? 'F' : 'M'] : null;
+        }
+
+        async function buildMiddleSchoolRecordsTableHtml(gender) {
+            const records = await getMiddleSchoolRecords(gender);
+            if (!records || !records.length) return `<p style="text-align:center;padding:20px;color:var(--text-muted);font-weight:600;">No middle school records available yet.</p>`;
+            const rowsHtml = records.map(r => `
+                    <tr>
+                        <td class="col-record-event">${homeEsc(r.event)}</td>
+                        <td class="col-record-holder">${r.names.map(n => `<span class="records-name-line">${homeEsc(n)}</span>`).join('')}</td>
+                        <td class="col-record-mark">${homeEsc(r.record)}</td>
+                        <td class="col-record-year">${r.years.map(y => `<span style="display:block;line-height:1.4;">${homeEsc(y)}</span>`).join('')}</td>
+                    </tr>`).join('');
+            return `
+                <div class="records-table-wrapper">
+                    <table class="records-table">
+                        <thead><tr><th class="col-record-event">Event</th><th class="col-record-holder">Record Holder</th><th class="col-record-mark">Record</th><th class="col-record-year">Year</th></tr></thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </div>`;
+        }
+
         // Outdoor table with the indoor table listed underneath it.
         async function buildRecordsSectionHtml(gender) {
-            const [outdoor, indoor] = await Promise.all([buildTrackRecordsTableHtml(gender), buildIndoorRecordsTableHtml(gender)]);
+            const [outdoor, indoor, middle] = await Promise.all([buildTrackRecordsTableHtml(gender), buildIndoorRecordsTableHtml(gender), buildMiddleSchoolRecordsTableHtml(gender).catch(() => '')]);
             // Track-oval icons: big for the outdoor 400m track, smaller for the indoor 200m track.
             const oval = px => `<svg width="${px}" height="${Math.round(px*0.6)}" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true" style="flex-shrink:0;"><rect x="2" y="2" width="36" height="20" rx="10"/><rect x="11" y="9" width="18" height="6" rx="3" stroke-width="2"/></svg>`;
-            return `<div class="records-subhead">${oval(34)}<span>Outdoor Records</span></div>${outdoor}<div class="records-subhead">${oval(20)}<span>Indoor Records</span></div>${indoor}`;
+            return `<div class="records-subhead">${oval(34)}<span>Outdoor Records</span></div>${outdoor}<div class="records-subhead">${oval(20)}<span>Indoor Records</span></div>${indoor}<div class="records-subhead">${oval(20)}<span>Middle School Records</span></div><div style="font-size:11px;font-weight:600;color:var(--text-muted);margin:-4px 0 8px;text-align:center;">Edison Middle School · Outdoor</div>${middle}`;
         }
 
         // Builds a simple records table for one program (boys or girls).
