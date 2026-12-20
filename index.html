@@ -8891,7 +8891,23 @@
         function coachProgramLabel(genders) {
             return genders.length === 2 ? 'Boys & Girls' : genders[0] === 'F' ? 'Girls' : genders[0] === 'M' ? 'Boys' : '';
         }
+        // Total seasons a person coached: every calendar year counts once, whatever the team, gender or level.
+        function coachTotalSeasons(rows) {
+            const cur = new Date().getFullYear(), years = new Set();
+            rows.forEach(r => { if (r.start) for (let y = r.start; y <= (r.end || cur); y++) years.add(y); });
+            return years.size;
+        }
+        function coachSeasonsLineHtml(rows, muted) {
+            const n = coachTotalSeasons(rows);
+            if (!n) return '';
+            return `<div style="${muted ? 'color:var(--text-muted);font-size:12px;' : ''}margin-top:4px;">Total seasons coached: ${n}</div>`;
+        }
         function coachPositionLabel(r) {
+            if (r.level === 'ms') {
+                const g = r.genders && r.genders.length === 1 ? (r.genders[0] === 'F' ? 'Girls ' : 'Boys ') : '';
+                const role = r.role === 'head' ? 'Head ' : r.role === 'assistant' ? 'Assistant ' : '';
+                return `${g}${MIDDLE_SCHOOL_NAME} ${role}Coach · ${r.sport === 'xc' ? 'Cross Country' : 'Track'}`;
+            }
             const gender = coachProgramLabel(r.genders);
             const role = r.role === 'head' ? 'Head' : r.role === 'assistant' ? 'Assistant' : '';
             const sport = r.sport === 'xc' ? 'Cross Country' : 'Track';
@@ -8986,7 +9002,8 @@
             return out;
         }
 
-        function buildCoachHistorySection(sport, rows, jobs) {
+        function buildCoachHistorySection(sport, rows, jobs, msRows) {
+            msRows = msRows || [];
             const list = rows.filter(r => r.sport === sport);
             if (!list.length) return '';
             const heads = list.filter(r => r.role === 'head');
@@ -9017,7 +9034,9 @@
                 // so e.g. a head girls coach who used to assist the boys team shows both on one card.
                 const sameSportOthers = others.filter(r => normName(r.name) === key && r.sport === sport);
                 const otherSport = rows.filter(r => r.sport !== sport && normName(r.name) === key);
-                const assistants = sameSportOthers.concat(otherSport)
+                // Anyone who also coached middle school gets those years here too, labelled "Middle School Coach".
+                const middle = msRows.filter(r => normName(r.name) === key);
+                const assistants = sameSportOthers.concat(otherSport, middle)
                     .sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1));
                 sameSportOthers.forEach(r => pairedAssistants.add(r));
                 const latest = Math.max(...st.map(r => r.end || 9999));
@@ -9060,53 +9079,74 @@
                 const assistantLines = p.assistants.map(r => `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
                     <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
-                    <div class="coach-pos">${lines}${assistantLines}</div>
+                    <div class="coach-pos">${lines}${assistantLines}${coachSeasonsLineHtml(p.st.concat(p.assistants), false)}</div>
                     <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span class="coach-stats-loading"><span class="coach-stats-spinner"></span>Loading stats…</span></div>
                 </div>`;
             });
             const unpairedOthers = others.filter(r => !pairedAssistants.has(r));
             if (unpairedOthers.length) {
+                // One entry per person, listing everything they coached (both sports when both are showing,
+                // plus any middle school years), with a total-seasons line underneath.
+                const endDesc = (x, y) => (y.end || 9999) - (x.end || 9999) || (y.start ?? -1) - (x.start ?? -1);
+                const byPerson = {};
+                unpairedOthers.forEach(r => {
+                    const k = normName(r.name);
+                    const e = byPerson[k] = byPerson[k] || { name: r.name, specialty: '', own: [] };
+                    e.own.push(r);
+                    if (!e.specialty && r.specialty) e.specialty = r.specialty;
+                });
+                const assistantPeople = Object.keys(byPerson).map(k => {
+                    const e = byPerson[k];
+                    const extra = rows.filter(r => r.sport !== sport && normName(r.name) === k)
+                        .concat(msRows.filter(r => normName(r.name) === k));
+                    const all = e.own.concat(extra).sort(endDesc);
+                    return { ...e, all };
+                })
                 // Current coaches (no end year) first, then by most recent last year; ties go to whoever started earliest.
-                const sorted = unpairedOthers.slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (a.start ?? 9999) - (b.start ?? 9999));
+                .sort((a, b) => Math.max(...b.all.map(r => r.end || 9999)) - Math.max(...a.all.map(r => r.end || 9999)) ||
+                                Math.min(...a.all.map(r => r.start ?? 9999)) - Math.min(...b.all.map(r => r.start ?? 9999)));
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
-                    sorted.map(r => `<div data-coach="${homeEsc(r.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
-                        <strong>${coachNameHtml(r.name)}</strong>${r.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(r.specialty)}</span>` : ''}
-                        <div style="color:var(--text-muted);font-size:12px;">${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>
+                    assistantPeople.map(e => `<div data-coach="${homeEsc(e.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
+                        <strong>${coachNameHtml(e.name)}</strong>${e.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(e.specialty)}</span>` : ''}
+                        ${e.all.map(r => `<div style="color:var(--text-muted);font-size:12px;">${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('')}
+                        ${coachSeasonsLineHtml(e.all, true)}
                     </div>`).join('') + `</div>`;
             }
             return html;
         }
 
-        // Middle school coaches: one card per person with each stretch (sport, role, years). These do not get
-        // the title/record totals, which only make sense for the high school teams.
-        function buildMiddleSchoolCoachSection(rows) {
+        // Middle school coaches: one card per person with each stretch (sport, role, years). Coaches who also
+        // coached high school get those years listed underneath, and every card ends with total seasons coached.
+        // They do not get the title/record totals, which only make sense for the high school teams.
+        function buildMiddleSchoolCoachSection(rows, hsRows) {
             if (!rows.length) return '';
+            hsRows = hsRows || [];
             const normName = n => String(n || '').replace(/\s+/g, ' ').trim().toLowerCase();
-            const cur = new Date().getFullYear();
             const people = {};
             rows.forEach(r => {
                 const k = normName(r.name);
-                (people[k] = people[k] || { name: r.name, rows: [] }).rows.push(r);
+                (people[k] = people[k] || { name: r.name, key: k, rows: [] }).rows.push(r);
             });
             const roleName = { head: 'Head Coach', assistant: 'Assistant Coach', coach: 'Coach', unknown: 'Coach' };
+            const endDesc = (a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1);
+            const unsureTag = r => /unsure/i.test(r.confidence) ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : '';
             const list = Object.values(people).map(p => {
-                const latest = Math.max(...p.rows.map(r => r.end || cur));
-                const years = new Set();
-                p.rows.forEach(r => { if (r.start) for (let y = r.start; y <= (r.end || cur); y++) years.add(y); });
-                return { ...p, latest, seasons: years.size };
+                const hs = hsRows.filter(r => normName(r.name) === p.key);
+                const latest = Math.max(...p.rows.map(r => r.end || 9999));
+                return { ...p, hs, latest, seasons: coachTotalSeasons(p.rows) };
             }).sort((a, b) => b.latest - a.latest || b.seasons - a.seasons || a.name.localeCompare(b.name));
             let html = `<div class="accomp-gender-divider">${homeEsc(MIDDLE_SCHOOL_NAME)}</div>`;
             list.forEach(p => {
-                const lines = p.rows.slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1)).map(r => {
-                    const gp = r.genders.length === 1 ? (r.genders[0] === 'F' ? 'Girls ' : 'Boys ') : '';
-                    const sportLabel = r.sport === 'xc' ? 'Cross Country' : 'Track';
-                    const unsureTag = /unsure/i.test(r.confidence) ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : '';
-                    return `<div>${gp}${roleName[r.role] || 'Coach'} · ${sportLabel} · ${coachYearsLabel(r)}${unsureTag}</div>`;
+                const lines = p.rows.slice().sort(endDesc).map(r => {
+                    // Back-and-forth coaches read "Middle School Coach"; middle-school-only coaches just "Coach".
+                    const label = p.hs.length ? coachPositionLabel(r) : `${r.genders.length === 1 ? (r.genders[0] === 'F' ? 'Girls ' : 'Boys ') : ''}${roleName[r.role] || 'Coach'} · ${r.sport === 'xc' ? 'Cross Country' : 'Track'}`;
+                    return `<div>${homeEsc(label)} · ${coachYearsLabel(r)}${unsureTag(r)}</div>`;
                 }).join('');
+                const hsLines = p.hs.slice().sort(endDesc).map(r =>
+                    `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsureTag(r)}</div>`).join('');
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
                     <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
-                    <div class="coach-pos">${lines}</div>
-                    ${p.seasons && p.rows.length > 1 ? `<div class="coach-tags"><span class="coach-tag">${p.seasons} middle school season${p.seasons === 1 ? '' : 's'}</span></div>` : ''}
+                    <div class="coach-pos">${lines}${hsLines}${coachSeasonsLineHtml(p.rows.concat(p.hs), false)}</div>
                 </div>`;
             });
             return html;
@@ -9148,8 +9188,11 @@
             const shownMs = shownAll.filter(r => r.level === 'ms' && sports.includes(r.sport));
             const jobs = [];
             let html = '';
-            sports.forEach(sp => { html += buildCoachHistorySection(sp, shown, jobs); });
-            html += buildMiddleSchoolCoachSection(shownMs);
+            // The XC / Track toggle decides which sports' years each card lists: both on = everything they
+            // coached, one on = just that sport.
+            const shownSp = shown.filter(r => sports.includes(r.sport));
+            sports.forEach(sp => { html += buildCoachHistorySection(sp, shownSp, jobs, shownMs); });
+            html += buildMiddleSchoolCoachSection(shownMs, shownSp);
             body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
                 `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
 
@@ -9210,6 +9253,12 @@
             'Gigi Dostal': 'Gigi Hopple',
             'Ariel Liskey': 'Ariel Swogger'
         };
+        // Coach names that are NOT the athlete who happens to share the name (a father and son, say). These
+        // coaches never link to an athlete profile and never show up in anyone's "Coached at Perry" box.
+        // Use the name exactly as it appears on the coach sheets.
+        const COACH_NOT_ATHLETE = [
+            'Jason Frantz'   // Jason Frantz Sr. (middle school coach), not the high school athlete Jason Frantz
+        ];
         // Who sees the "Coached at Perry" line on profiles:
         //   'preview' = only phones that opened  yoursite/#preview  (turn off with #preview-off)
         //   'yes'     = everyone (do this once the Coaches page is public)
@@ -9226,6 +9275,7 @@
             try {
                 const target = COACH_PROFILE_ALIASES[name] || name;
                 const k = displayName(target).toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
+                if (COACH_NOT_ATHLETE.some(n => displayName(n).toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim() === k)) return null;
                 return (nameMap || getNewsNameMap().map).get(k) || null;
             } catch (e) { return null; }
         }
@@ -9487,7 +9537,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-20 v5';
+        const BUILD_ID = '2026-12-20 v7';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
