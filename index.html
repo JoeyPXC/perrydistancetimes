@@ -9161,14 +9161,18 @@
             // then that program's assistant (and other) lines indented underneath, XC before Track.
             const cur = new Date().getFullYear(), groups = {};
             mine.forEach(r => {
-                const genderKey = r.genders.length === 2 ? 'MF' : (r.genders[0] || 'U');
-                const g = groups[genderKey] = groups[genderKey] || { genders: r.genders, parts: {} };
-                const role = r.role === 'head' ? 'head' : r.role === 'assistant' ? 'assistant' : 'other';
-                const part = g.parts[r.sport + '|' + role] = g.parts[r.sport + '|' + role] || { sport: r.sport, role, years: [], open: false };
-                if (r.start) {
-                    for (let y = r.start; y <= (r.end || cur); y++) part.years.push(y);
-                    if (!r.end) part.open = true;
-                }
+                // A row for "Boys & Girls" counts toward BOTH the Boys and the Girls lines (same as the
+                // Coaches page), so years merge into one Boys total and one Girls total.
+                const genderKeys = (r.genders && r.genders.length) ? r.genders.filter(x => x === 'M' || x === 'F') : [];
+                (genderKeys.length ? genderKeys : ['U']).forEach(genderKey => {
+                    const g = groups[genderKey] = groups[genderKey] || { genders: genderKey === 'U' ? [] : [genderKey], parts: {} };
+                    const role = r.role === 'head' ? 'head' : r.role === 'assistant' ? 'assistant' : 'other';
+                    const part = g.parts[r.sport + '|' + role] = g.parts[r.sport + '|' + role] || { sport: r.sport, role, years: [], open: false };
+                    if (r.start) {
+                        for (let y = r.start; y <= (r.end || cur); y++) part.years.push(y);
+                        if (!r.end) part.open = true;
+                    }
+                });
             });
             const uniqueCount = years => new Set(years).size;
             const sumYears = (g, role) => Object.values(g.parts).filter(p => p.role === role).reduce((n, p) => n + uniqueCount(p.years), 0);
