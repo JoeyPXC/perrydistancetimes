@@ -9157,33 +9157,40 @@
         function coachingBlockHtml(athlete, rows) {
             const mine = rows.filter(r => !/unsure/i.test(r.confidence) && coachProfileName(r.name) === athlete.name);
             if (!mine.length) return '';
+            // One block per program (Boys / Girls / Boys & Girls). Head coaching lines come first,
+            // then that program's assistant (and other) lines indented underneath, XC before Track.
             const cur = new Date().getFullYear(), groups = {};
             mine.forEach(r => {
                 const genderKey = r.genders.length === 2 ? 'MF' : (r.genders[0] || 'U');
-                const k = (r.sport === 'xc' ? '0' : '1') + '|' + genderKey;
-                const g = groups[k] = groups[k] || {
-                    sport: r.sport, genders: r.genders, headYears: [], assistantYears: [], otherYears: [],
-                    headOpen: false, assistantOpen: false, otherOpen: false
-                };
-                const field = r.role === 'head' ? 'headYears' : r.role === 'assistant' ? 'assistantYears' : 'otherYears';
-                const openField = r.role === 'head' ? 'headOpen' : r.role === 'assistant' ? 'assistantOpen' : 'otherOpen';
+                const g = groups[genderKey] = groups[genderKey] || { genders: r.genders, parts: {} };
+                const role = r.role === 'head' ? 'head' : r.role === 'assistant' ? 'assistant' : 'other';
+                const part = g.parts[r.sport + '|' + role] = g.parts[r.sport + '|' + role] || { sport: r.sport, role, years: [], open: false };
                 if (r.start) {
-                    for (let y = r.start; y <= (r.end || cur); y++) g[field].push(y);
-                    if (!r.end) g[openField] = true;
+                    for (let y = r.start; y <= (r.end || cur); y++) part.years.push(y);
+                    if (!r.end) part.open = true;
                 }
             });
             const uniqueCount = years => new Set(years).size;
+            const sumYears = (g, role) => Object.values(g.parts).filter(p => p.role === role).reduce((n, p) => n + uniqueCount(p.years), 0);
+            const roleOrder = { head: 0, assistant: 1, other: 2 };
+            const roleName = { head: 'Head Coach', assistant: 'Assistant Coach', other: 'Coach' };
             const lines = Object.values(groups).sort((a, b) =>
-                uniqueCount(b.headYears) - uniqueCount(a.headYears) ||
-                (uniqueCount(b.headYears) ? 0 : uniqueCount(b.assistantYears) - uniqueCount(a.assistantYears))
+                sumYears(b, 'head') - sumYears(a, 'head') ||
+                (sumYears(b, 'head') ? 0 : sumYears(b, 'assistant') - sumYears(a, 'assistant'))
             ).map(g => {
-                const gender = coachProgramLabel(g.genders), sport = g.sport === 'xc' ? 'Cross Country' : 'Track';
+                const gender = coachProgramLabel(g.genders);
                 const prefix = gender ? gender + ' ' : '';
-                const out = [];
-                if (g.headYears.length) out.push(`<div>${prefix}Head Coach · ${sport} · ${coachYearRuns(g.headYears, g.headOpen)}</div>`);
-                if (g.assistantYears.length) out.push(`<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${prefix}Assistant Coach · ${sport} · ${coachYearRuns(g.assistantYears, g.assistantOpen)}</div>`);
-                if (g.otherYears.length) out.push(`<div>${prefix}Coach · ${sport} · ${coachYearRuns(g.otherYears, g.otherOpen)}</div>`);
-                return out.join('');
+                const parts = Object.values(g.parts).filter(p => p.years.length)
+                    .sort((x, y) => roleOrder[x.role] - roleOrder[y.role] || (x.sport === y.sport ? 0 : x.sport === 'xc' ? -1 : 1));
+                const hasHead = parts.some(p => p.role === 'head');
+                return parts.map(p => {
+                    const sport = p.sport === 'xc' ? 'Cross Country' : 'Track';
+                    const text = `${prefix}${roleName[p.role]} · ${sport} · ${coachYearRuns(p.years, p.open)}`;
+                    const indent = p.role === 'assistant' || (p.role === 'other' && hasHead);
+                    return indent
+                        ? `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${text}</div>`
+                        : `<div>${text}</div>`;
+                }).join('');
             }).join('');
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
                 <div class="card-coached-title">📋 Coached at Perry ›</div>${lines}</div>`;
