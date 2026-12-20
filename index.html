@@ -935,7 +935,7 @@
                      TRACK_HONORS_CSV_URL, YEAR_BY_YEAR_CSV_URL, GIRLS_YEAR_BY_YEAR_CSV_URL, HISTORY_DOC_URL,
                      BOYS_TRACK_RECORDS_CSV_URL, GIRLS_TRACK_RECORDS_CSV_URL, BOYS_INDOOR_RECORDS_CSV_URL, GIRLS_INDOOR_RECORDS_CSV_URL, BOYS_STATE_QUALIFIERS_CSV_URL, MIDDLE_SCHOOL_RECORDS_CSV_URL,
                      GIRLS_STATE_QUALIFIERS_CSV_URL, COLLEGE_BOYS_CSV_URL, COLLEGE_GIRLS_CSV_URL, COLLEGE_LOGOS_CSV_URL,
-                     OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL,
+                     OTHER_COLLEGE_TRACK_CSV_URL, COACHES_CSV_URL, COACHES_MS_CSV_URL, COACH_HISTORY_MS_CSV_URL,
                      ...Object.values(TRACK_CHAMPS_CSV_URLS), COACH_HISTORY_CSV_URL].forEach(add);
                     // Past-season track tabs (the newest season in each set stays live)
                     HISTORICAL_EVENTS.forEach(h => { add(h.boysUrl); add(h.girlsUrl); });   // 2 mile / 2.5 mile: changes about once a year
@@ -8619,6 +8619,10 @@
         // Reads the published coaches Sheet: Name, XC, Track, Position, Bio.
         // Edit the Sheet and the page updates; no code changes needed.
         const COACHES_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQScIozMgql0pI2xiCSYG8C2w5m63BESckLkyZ4xLE74IbqLMcjRipCimQltaDdXVUoPRwBWAOP9a_5/pub?gid=0&single=true&output=csv";
+        // Middle school coaches live on their own tab of the same two workbooks (current staff + history).
+        const COACHES_MS_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQScIozMgql0pI2xiCSYG8C2w5m63BESckLkyZ4xLE74IbqLMcjRipCimQltaDdXVUoPRwBWAOP9a_5/pub?gid=317949654&single=true&output=csv";
+        const COACH_HISTORY_MS_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNohT8CNBbk_cDKDKQlNZGn3hhR0GakVZzAIptnvJTdeynLlZJYCV0CNsNxLefHJ0LmwffQYOqGwFZ/pub?gid=1940219343&single=true&output=csv";
+        const MIDDLE_SCHOOL_NAME = 'Middle School';   // one name used everywhere; change it here if the school is renamed
         let coachesCache = null;
         let coachFilter = 'all';
 
@@ -8658,11 +8662,13 @@
             if (coachesFetchPromise) return coachesFetchPromise;
             coachesFetchPromise = (async () => {
                 try {
-                    const res = await fetch(cacheBustUrl(COACHES_CSV_URL));
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    const rows = parseCSVText(await res.text());
-                    const head = rows[0].map(h => h.trim().toLowerCase());
-                    const col = n => head.indexOf(n);
+                    const getRows = async url => {
+                        const res = await fetch(cacheBustUrl(url));
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        return parseCSVText(await res.text());
+                    };
+                    // The middle school tab is a bonus: if it fails, the high school list still shows.
+                    const [rows, msRows] = await Promise.all([getRows(COACHES_CSV_URL), getRows(COACHES_MS_CSV_URL).catch(() => null)]);
                     const yes = v => String(v || '').trim().toUpperCase() === 'TRUE';
                     // Two layouts work:
                     //  - New: the xc and track columns each hold Boys, Girls or Boys & Girls (blank = not coaching it).
@@ -8670,25 +8676,35 @@
                     const teamParse = v => { v = String(v || '').toLowerCase();
                         const both = /&|and|both/.test(v);
                         return { boys: both || /boys/.test(v), girls: both || /girls/.test(v) }; };
-                    const tcol = col('team') !== -1 ? col('team') : col('program');
-                    const sportTeam = (v, r) => {
-                        const t = String(v || '').trim().toLowerCase();
-                        if (!t || t === 'false') return null;                                  // not coaching this sport
-                        if (t === 'true') return teamParse(tcol === -1 ? '' : r[tcol]);      // old layout
-                        return teamParse(t);
-                    };
                     const hasTeamText = v => /boys|girls|both/i.test(String(v || ''));
-                    const dataRows = rows.slice(1).filter(r => (r[col('name')] || '').trim());
-                    coachesHasGender = tcol !== -1 || dataRows.some(r => hasTeamText(r[col('xc')]) || hasTeamText(r[col('track')]));
-                    coachesCache = dataRows.map(r => {
-                        const xt = sportTeam(r[col('xc')], r), tt = sportTeam(r[col('track')], r);
-                        return {
-                            name: r[col('name')],
-                            xc: !!xt, track: !!tt, xcTeam: xt, trackTeam: tt,
-                            position: (r[col('position')] || '').replace(/Asssistant/g, 'Assistant'),
-                            bio: r[col('bio')] || ''
+                    let anyGender = false;
+                    const parseSheet = (sheetRows, ms) => {
+                        if (!sheetRows || !sheetRows.length) return [];
+                        const head = sheetRows[0].map(h => h.trim().toLowerCase());
+                        const col = n => head.indexOf(n);
+                        const tcol = col('team') !== -1 ? col('team') : col('program');
+                        const sportTeam = (v, r) => {
+                            const t = String(v || '').trim().toLowerCase();
+                            if (!t || t === 'false') return null;                                  // not coaching this sport
+                            if (t === 'true') return teamParse(tcol === -1 ? '' : r[tcol]);      // old layout
+                            return teamParse(t);
                         };
-                    });
+                        const dataRows = sheetRows.slice(1).filter(r => (r[col('name')] || '').trim());
+                        if (tcol !== -1 || dataRows.some(r => hasTeamText(r[col('xc')]) || hasTeamText(r[col('track')]))) anyGender = true;
+                        return dataRows.map(r => {
+                            const xt = sportTeam(r[col('xc')], r), tt = sportTeam(r[col('track')], r);
+                            return {
+                                name: r[col('name')],
+                                xc: !!xt, track: !!tt, xcTeam: xt, trackTeam: tt,
+                                position: (r[col('position')] || '').replace(/Asssistant/g, 'Assistant'),
+                                bio: r[col('bio')] || '',
+                                ms
+                            };
+                        });
+                    };
+                    const hsList = parseSheet(rows, false), msList = parseSheet(msRows, true);
+                    coachesHasGender = anyGender;
+                    coachesCache = hsList.concat(msList);
                     return coachesCache;
                 } finally {
                     coachesFetchPromise = null;
@@ -8722,22 +8738,22 @@
             if (!coachesCache) return;
             // Does this coach's team for a sport match the Boys / Girls / All toggle?
             const teamOk = t => !t || coachGender === 'ALL' || !coachesHasGender || (!t.boys && !t.girls) || (coachGender === 'M' ? t.boys : t.girls);
-            const list = coachesCache.filter(c =>
-                (coachFilter !== 'track' && c.xc && teamOk(c.xcTeam)) ||
-                (coachFilter !== 'xc' && c.track && teamOk(c.trackTeam)));
-            if (!list.length) {
+            const matches = c => (coachFilter !== 'track' && c.xc && teamOk(c.xcTeam)) ||
+                                 (coachFilter !== 'xc' && c.track && teamOk(c.trackTeam));
+            const hsList = coachesCache.filter(c => !c.ms && matches(c));
+            const msList = coachesCache.filter(c => c.ms && matches(c));
+            if (!hsList.length && !msList.length) {
                 body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaches listed.</div>';
                 return;
             }
-            if (!coachesShowBios) {
-                body.innerHTML = list.map(c => `<div class="coach-card" style="padding:12px 14px;">
+            const card = (c, i) => {
+                if (!coachesShowBios) {
+                    return `<div class="coach-card" style="padding:12px 14px;">
                     <h3 class="coach-name">${coachNameHtml(c.name)}</h3>
                     <div class="coach-pos">${homeEsc(c.position)}</div>
                     <div class="coach-tags">${coachTagsHtml(c)}</div>
-                </div>`).join('');
-                return;
-            }
-            body.innerHTML = list.map((c, i) => {
+                </div>`;
+                }
                 const paras = c.bio.split(/\n\s*\n/).map(t => t.trim()).filter(Boolean)
                     .map(t => '<p>' + homeEsc(t) + '</p>').join('');
                 const long = c.bio.length > 260;
@@ -8748,7 +8764,13 @@
                     ${paras ? `<div class="coach-bio ${long ? 'collapsed' : ''}" id="coachBio${i}">${paras}</div>` : ''}
                     ${long ? `<button class="coach-more" onclick="toggleCoachBio(${i}, this)">Read more</button>` : ''}
                 </div>`;
-            }).join('');
+            };
+            let html = hsList.map((c, i) => card(c, i)).join('');
+            if (msList.length) {
+                html += `<div class="accomp-gender-divider">${homeEsc(MIDDLE_SCHOOL_NAME)}</div>` +
+                        msList.map((c, i) => card(c, hsList.length + i)).join('');
+            }
+            body.innerHTML = html;
         }
 
         // ── Coaching History (second view on the hidden Coaches page) ────
@@ -8783,33 +8805,49 @@
             else loadCoaches();
         }
 
+        // Turns one coach-history sheet (high school tab or middle school tab) into row objects.
+        function parseCoachHistoryRows(rows, level) {
+            if (!rows || !rows.length) return [];
+            const head = rows[0].map(h => h.trim().toLowerCase());
+            const col = n => head.indexOf(n);
+            const yr = v => { const n = parseInt(v, 10); return isFinite(n) ? n : null; };
+            return rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => {
+                const program = (r[col('program')] || '').trim();
+                const role = (r[col('role')] || '').trim();
+                return {
+                    name: r[col('name')].trim(),
+                    program,
+                    level,
+                    sport: (level === 'ms' ? /xc|cross/i : /xc/i).test(program) ? 'xc' : 'track',
+                    genders: /boys\s*&\s*girls/i.test(program) ? ['M', 'F'] : /girls/i.test(program) ? ['F'] : /boys/i.test(program) ? ['M'] : [],
+                    // Middle school sheets say just "Middle School Coach", so anything that isn't head/assistant is a plain coach there.
+                    role: /head/i.test(role) ? 'head' : /assist/i.test(role) ? 'assistant' : (level === 'ms' ? 'coach' : 'unknown'),
+                    start: yr(r[col('start year')]),
+                    end: yr(r[col('end year')]),
+                    specialty: (r[col('specialty (optional)')] || '').trim(),
+                    confidence: (r[col('confidence')] || '').trim(),
+                    notes: (r[col('notes / source')] || '').trim()
+                };
+            });
+        }
+
         function fetchCoachHistory() {
             if (coachHistoryCache) return Promise.resolve(coachHistoryCache);
             if (coachHistoryPromise) return coachHistoryPromise;
             coachHistoryPromise = (async () => {
                 try {
+                    // Middle school tab loads alongside; if it fails the high school history still shows.
+                    const msPromise = (async () => {
+                        try {
+                            const r = await fetch(cacheBustUrl(COACH_HISTORY_MS_CSV_URL));
+                            if (!r.ok) return [];
+                            return parseCoachHistoryRows(parseCSVText(await r.text()), 'ms');
+                        } catch (e) { return []; }
+                    })();
                     const res = await fetch(cacheBustUrl(COACH_HISTORY_CSV_URL));
                     if (!res.ok) throw new Error('HTTP ' + res.status);
-                    const rows = parseCSVText(await res.text());
-                    const head = rows[0].map(h => h.trim().toLowerCase());
-                    const col = n => head.indexOf(n);
-                    const yr = v => { const n = parseInt(v, 10); return isFinite(n) ? n : null; };
-                    const parsed = rows.slice(1).filter(r => (r[col('name')] || '').trim()).map(r => {
-                        const program = (r[col('program')] || '').trim();
-                        const role = (r[col('role')] || '').trim();
-                        return {
-                            name: r[col('name')].trim(),
-                            program,
-                            sport: /xc/i.test(program) ? 'xc' : 'track',
-                            genders: /boys\s*&\s*girls/i.test(program) ? ['M', 'F'] : /girls/i.test(program) ? ['F'] : /boys/i.test(program) ? ['M'] : [],
-                            role: /head/i.test(role) ? 'head' : /assist/i.test(role) ? 'assistant' : 'unknown',
-                            start: yr(r[col('start year')]),
-                            end: yr(r[col('end year')]),
-                            specialty: (r[col('specialty (optional)')] || '').trim(),
-                            confidence: (r[col('confidence')] || '').trim(),
-                            notes: (r[col('notes / source')] || '').trim()
-                        };
-                    });
+                    const parsed = parseCoachHistoryRows(parseCSVText(await res.text()), 'hs');
+                    const msRows = await msPromise;
 
                     // Joey Beall's coaching history is explicitly itemized here so each
                     // boys/girls and track/XC appointment remains distinct, even if the
@@ -8828,7 +8866,7 @@
                     }));
 
                     const withoutJoey = parsed.filter(r => r.name.toLowerCase().replace(/\s+/g, ' ').trim() !== 'joey beall');
-                    coachHistoryCache = withoutJoey.concat(joeyHistory);
+                    coachHistoryCache = withoutJoey.concat(joeyHistory, msRows);
                     return coachHistoryCache;
                 } finally {
                     coachHistoryPromise = null;
@@ -9020,6 +9058,41 @@
             return html;
         }
 
+        // Middle school coaches: one card per person with each stretch (sport, role, years). These do not get
+        // the title/record totals, which only make sense for the high school teams.
+        function buildMiddleSchoolCoachSection(rows) {
+            if (!rows.length) return '';
+            const normName = n => String(n || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            const cur = new Date().getFullYear();
+            const people = {};
+            rows.forEach(r => {
+                const k = normName(r.name);
+                (people[k] = people[k] || { name: r.name, rows: [] }).rows.push(r);
+            });
+            const roleName = { head: 'Head Coach', assistant: 'Assistant Coach', coach: 'Coach', unknown: 'Coach' };
+            const list = Object.values(people).map(p => {
+                const latest = Math.max(...p.rows.map(r => r.end || cur));
+                const years = new Set();
+                p.rows.forEach(r => { if (r.start) for (let y = r.start; y <= (r.end || cur); y++) years.add(y); });
+                return { ...p, latest, seasons: years.size };
+            }).sort((a, b) => b.latest - a.latest || b.seasons - a.seasons || a.name.localeCompare(b.name));
+            let html = `<div class="accomp-gender-divider">${homeEsc(MIDDLE_SCHOOL_NAME)}</div>`;
+            list.forEach(p => {
+                const lines = p.rows.slice().sort((a, b) => (b.end || 9999) - (a.end || 9999) || (b.start ?? -1) - (a.start ?? -1)).map(r => {
+                    const gp = r.genders.length === 1 ? (r.genders[0] === 'F' ? 'Girls ' : 'Boys ') : '';
+                    const sportLabel = r.sport === 'xc' ? 'Cross Country' : 'Track';
+                    const unsureTag = /unsure/i.test(r.confidence) ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : '';
+                    return `<div>${gp}${roleName[r.role] || 'Coach'} · ${sportLabel} · ${coachYearsLabel(r)}${unsureTag}</div>`;
+                }).join('');
+                html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
+                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
+                    <div class="coach-pos">${lines}</div>
+                    ${p.seasons && p.rows.length > 1 ? `<div class="coach-tags"><span class="coach-tag">${p.seasons} middle school season${p.seasons === 1 ? '' : 's'}</span></div>` : ''}
+                </div>`;
+            });
+            return html;
+        }
+
         let coachHistoryToken = 0;
 
         // Works out one coach's credit tags and fills them into their card.
@@ -9050,10 +9123,14 @@
 
             // Show the list right away; the title/record tags fill in afterwards.
             const sports = coachFilter === 'xc' ? ['xc'] : coachFilter === 'track' ? ['track'] : ['track', 'xc'];
-            const shown = coachGender === 'ALL' ? rows : rows.filter(r => r.genders.includes(coachGender));
+            const shownAll = coachGender === 'ALL' ? rows : rows.filter(r => r.genders.includes(coachGender));
+            // High school rows feed the sections + title/record totals; middle school rows get their own section after.
+            const shown = shownAll.filter(r => r.level !== 'ms');
+            const shownMs = shownAll.filter(r => r.level === 'ms' && sports.includes(r.sport));
             const jobs = [];
             let html = '';
             sports.forEach(sp => { html += buildCoachHistorySection(sp, shown, jobs); });
+            html += buildMiddleSchoolCoachSection(shownMs);
             body.innerHTML = (html || '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">No coaching history listed.</div>') +
                 `<p style="font-size:10px;color:var(--text-muted);margin:12px 4px;line-height:1.4;">Coaching history is still being researched, so some years are best guesses and are marked unconfirmed. Titles, state appearances and school records are counted for head coaches during the years shown (a coach who led both teams gets both counted).</p>`;
 
@@ -9164,7 +9241,7 @@
             // One block per program (Boys / Girls / Boys & Girls). Head coaching lines come first,
             // then that program's assistant (and other) lines indented underneath, XC before Track.
             const cur = new Date().getFullYear(), groups = {};
-            mine.forEach(r => {
+            mine.filter(r => r.level !== 'ms').forEach(r => {
                 // A row for "Boys & Girls" counts toward BOTH the Boys and the Girls lines (same as the
                 // Coaches page), so years merge into one Boys total and one Girls total.
                 const genderKeys = (r.genders && r.genders.length) ? r.genders.filter(x => x === 'M' || x === 'F') : [];
@@ -9200,8 +9277,24 @@
                         : `<div>${text}</div>`;
                 }).join('');
             }).join('');
+            // Middle school years go underneath the high school lines, so coaches who moved between levels have no gaps.
+            const msParts = {};
+            mine.filter(r => r.level === 'ms').forEach(r => {
+                const gp = r.genders.length === 1 ? (r.genders[0] === 'F' ? 'Girls ' : 'Boys ') : '';
+                const role = r.role === 'head' ? 'head' : r.role === 'assistant' ? 'assistant' : 'other';
+                const k = r.sport + '|' + role + '|' + gp;
+                const part = msParts[k] = msParts[k] || { sport: r.sport, role, gp, years: [], open: false };
+                if (r.start) {
+                    for (let y = r.start; y <= (r.end || cur); y++) part.years.push(y);
+                    if (!r.end) part.open = true;
+                }
+            });
+            const msLines = Object.values(msParts).filter(p => p.years.length)
+                .sort((x, y) => roleOrder[x.role] - roleOrder[y.role] || (x.sport === y.sport ? 0 : x.sport === 'xc' ? -1 : 1))
+                .map(p => `<div>${p.gp}${homeEsc(MIDDLE_SCHOOL_NAME)} ${roleName[p.role]} · ${p.sport === 'xc' ? 'Cross Country' : 'Track'} · ${coachYearRuns(p.years, p.open)}</div>`).join('');
+            if (!lines && !msLines) return '';
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
-                <div class="card-coached-title">📋 Coached at Perry ›</div>${lines}</div>`;
+                <div class="card-coached-title">📋 Coached at Perry ›</div>${lines}${msLines}</div>`;
         }
 
         let coachingMapCache = { size: -1, map: null };
@@ -10898,7 +10991,7 @@
             const [outdoor, indoor, middle] = await Promise.all([buildTrackRecordsTableHtml(gender), buildIndoorRecordsTableHtml(gender), buildMiddleSchoolRecordsTableHtml(gender).catch(() => '')]);
             // Track-oval icons: big for the outdoor 400m track, smaller for the indoor 200m track.
             const oval = px => `<svg width="${px}" height="${Math.round(px*0.6)}" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true" style="flex-shrink:0;"><rect x="2" y="2" width="36" height="20" rx="10"/><rect x="11" y="9" width="18" height="6" rx="3" stroke-width="2"/></svg>`;
-            return `<div class="records-subhead">${oval(34)}<span>Outdoor Records</span></div>${outdoor}<div class="records-subhead">${oval(20)}<span>Indoor Records</span></div>${indoor}<div class="records-subhead">${oval(20)}<span>Middle School Records</span></div><div style="font-size:11px;font-weight:600;color:var(--text-muted);margin:-4px 0 8px;text-align:center;">Edison Middle School · Outdoor</div>${middle}`;
+            return `<div class="records-subhead">${oval(34)}<span>Outdoor Records</span></div>${outdoor}<div class="records-subhead">${oval(20)}<span>Indoor Records</span></div>${indoor}<div class="records-subhead">${oval(20)}<span>Middle School Records</span></div><div style="font-size:11px;font-weight:600;color:var(--text-muted);margin:-4px 0 8px;text-align:center;">Outdoor</div>${middle}`;
         }
 
         // Builds a simple records table for one program (boys or girls).
