@@ -7458,12 +7458,14 @@
             // (Opening a card before then still works — each loader fetches on demand.)
             eventsReady.then(backgroundLoadVisibleEvents).catch(() => {}).finally(async () => {
                 rosterFullyLoadedResolve();
+                // Rankings, roster and events are in, so the "Updating…" indicator can go away now.
+                // The history sheets below keep loading quietly in the background.
+                endStartupLoading();
                 try {
                     await yieldToBrowser(); await getXCHistoryData();
                     await yieldToBrowser(); await getTrackHistoryData();
                     await yieldToBrowser(); await getResultsLog();
                 } catch (e) {}
-                endStartupLoading();
             });
         });
 
