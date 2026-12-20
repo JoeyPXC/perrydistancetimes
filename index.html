@@ -4622,7 +4622,7 @@
             Promise.all([getXCHonorsMap(), getTrackHonorsMap()]).then(([hm, tm]) => {
                 if (prCardState.name !== athlete.name) return;   // modal moved on to someone else
                 const rank = l => { const i = PRCARD_HONOR_ORDER.indexOf(l); return i < 0 ? 99 : i; };
-                const rows = psHonorRows(athlete.name, hm, tm).sort((a, b) => rank(a.label) - rank(b.label));
+                const rows = psHonorRows(athlete.name, hm, tm, athlete.gradYear).sort((a, b) => rank(a.label) - rank(b.label));
                 if (!rows.length) return;
                 prCardState.honorRows = rows;
                 document.getElementById('prCardHonorsLabel').textContent = `Accomplishments (${rows.length})`;
@@ -5038,10 +5038,10 @@
         // ── Copy Stats ─────────────────────────────────────────
         // XC + track honors as [{label, years}] — same sources and labels the
         // card's Honors section uses.
-        function psHonorRows(name, honorsMap, trackMap) {
+        function psHonorRows(name, honorsMap, trackMap, gradYear) {
             const key = (name || '').toLowerCase().trim();
-            const h = (honorsMap && honorsMap[key]) || {};
-            const t = (trackMap && trackMap[key]) || {};
+            const h = filterHonorsToEra((honorsMap && honorsMap[key]) || {}, gradYear);
+            const t = filterHonorsToEra((trackMap && trackMap[key]) || {}, gradYear);
             const xc = [
                 ['XC All-Ohio', h.allOhio], ['XC State Qualifier', h.stateQual], ['XC District Champion', h.distChamp],
                 ['XC FL Champion', h.fedChamp], ['XC County Champion', h.countyChamp], ['XC Regional Qualifier', h.regQual],
@@ -5061,7 +5061,7 @@
             let honors = [], videos = [];
             try {
                 const [hm, tm] = await Promise.all([getXCHonorsMap(), getTrackHonorsMap()]);
-                honors = psHonorRows(athlete.name, hm, tm);
+                honors = psHonorRows(athlete.name, hm, tm, athlete.gradYear);
             } catch (e) { /* honors are optional */ }
             try {
                 const vm = await getAthleteVideosMap();
@@ -5297,11 +5297,36 @@
         // "x2", "x3"... shown on a badge when the honor was earned more than once (career total)
         function xN(arr) { return arr && arr.length > 1 ? ` \u00d7${arr.length}` : ''; }
 
-        function buildCardHonorBadgesHtml(athleteName, honorsMap, trackMap) {
+        // getXCHonorsMap()/getTrackHonorsMap() key every honor by bare lowercased
+        // name only, with no sense of which stretch of years belongs to which
+        // person. Two unrelated people who share a name (say, decades apart) get
+        // merged under one key, so without this, a profile can show honor years
+        // that actually belong to someone else's era entirely (e.g. a 1980s grad's
+        // state-qualifier years bleeding onto a 2011 grad who shares their name).
+        // This narrows a merged honors/track object down to entries whose year
+        // plausibly falls in THIS athlete's own HS career: gradYear-4..gradYear+1
+        // (a 4-year career, plus a year of slack on each side for odd grade data).
+        // Each entry is either a bare year (XC honors) or "event year" (track
+        // honors, e.g. "800m 1987") — either way the year is read off the end.
+        function filterHonorsToEra(obj, gradYear) {
+            if (!obj || !gradYear) return obj || {};
+            const lo = gradYear - 4, hi = gradYear + 1;
+            const out = {};
+            Object.keys(obj).forEach(k => {
+                out[k] = (obj[k] || []).filter(e => {
+                    const m = String(e).match(/(\d{4})\s*$/);
+                    const y = m ? parseInt(m[1], 10) : NaN;
+                    return !isNaN(y) && y >= lo && y <= hi;
+                });
+            });
+            return out;
+        }
+
+        function buildCardHonorBadgesHtml(athleteName, honorsMap, trackMap, gradYear) {
             if (!honorsMap && !trackMap) return '';
             const key = (athleteName || '').toLowerCase().trim();
-            const h = honorsMap ? (honorsMap[key] || {}) : {};
-            const t = trackMap  ? (trackMap[key]  || {}) : {};
+            const h = filterHonorsToEra(honorsMap ? (honorsMap[key] || {}) : {}, gradYear);
+            const t = filterHonorsToEra(trackMap  ? (trackMap[key]  || {}) : {}, gradYear);
             let badges = '';
             // XC honors
             if (h.allOhio && h.allOhio.length)     badges += `<span class="card-honor-badge badge-all-ohio">XC All-Ohio${xN(h.allOhio)}</span>`;
@@ -5331,11 +5356,11 @@
             return `<div class="card-honor-badges">${badges}</div>`;
         }
 
-        function buildCardHonorsDetailHtml(athleteName, honorsMap, trackMap) {
+        function buildCardHonorsDetailHtml(athleteName, honorsMap, trackMap, gradYear) {
             if (!honorsMap && !trackMap) return '';
             const key = (athleteName || '').toLowerCase().trim();
-            const h = honorsMap ? (honorsMap[key] || {}) : {};
-            const t = trackMap  ? (trackMap[key]  || {}) : {};
+            const h = filterHonorsToEra(honorsMap ? (honorsMap[key] || {}) : {}, gradYear);
+            const t = filterHonorsToEra(trackMap  ? (trackMap[key]  || {}) : {}, gradYear);
 
             const xcRows = [
                 { label: 'XC All-Ohio',           years: h.allOhio,     cls: 'badge-all-ohio' },
@@ -5694,8 +5719,8 @@
             let eventsHtml = buildEventsGridHtml(athlete);
             let videosHtml = buildAthleteVideosHtml(athlete.name, videosMap);
             let postHSBestsHtml = buildPostHSBestsHtml(athlete.name, postHSBestsMap);
-            let honorBadgesHtml = buildCardHonorBadgesHtml(athlete.name, honorsMap, trackMap);
-            let honorDetailHtml = buildCardHonorsDetailHtml(athlete.name, honorsMap, trackMap);
+            let honorBadgesHtml = buildCardHonorBadgesHtml(athlete.name, honorsMap, trackMap, athlete.gradYear);
+            let honorDetailHtml = buildCardHonorsDetailHtml(athlete.name, honorsMap, trackMap, athlete.gradYear);
 
             let safeId = athlete.name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -6834,7 +6859,10 @@
             // Honors section
             const anyHonors = compareSelected.some(name => {
                 const key = name.toLowerCase();
-                return (honorsMap && honorsMap[key]) || (trackMap && trackMap[key]);
+                const gy = athletes[name] && athletes[name].gradYear;
+                const h = filterHonorsToEra(honorsMap && honorsMap[key], gy);
+                const t = filterHonorsToEra(trackMap && trackMap[key], gy);
+                return Object.values(h).some(v => v && v.length) || Object.values(t).some(v => v && v.length);
             });
             if (anyHonors) {
                 html += `<div class="compare-event-section">`;
@@ -6842,15 +6870,16 @@
                 html += `<div style="display:grid;grid-template-columns:${compareSelected.map(()=>'1fr').join(' ')};gap:0;padding:10px 0;">`;
                 compareSelected.forEach((name, i) => {
                     const colStyle = `padding:0 10px;${i < compareSelected.length - 1 ? 'border-right:1px solid var(--border);' : ''}`;
-                    const badgesHtml = buildCardHonorBadgesHtml(name, honorsMap, trackMap);
-                    const detailHtml = buildCardHonorsDetailHtml(name, honorsMap, trackMap);
+                    const gradYear = athletes[name] && athletes[name].gradYear;
+                    const badgesHtml = buildCardHonorBadgesHtml(name, honorsMap, trackMap, gradYear);
+                    const detailHtml = buildCardHonorsDetailHtml(name, honorsMap, trackMap, gradYear);
                     if (!badgesHtml && !detailHtml) {
                         html += `<div style="font-size:11px;color:var(--text-muted);${colStyle}">—</div>`;
                     } else {
                         // Extract just the badge spans without the wrapper div for inline display
                         const key = name.toLowerCase();
-                        const h = honorsMap ? (honorsMap[key] || {}) : {};
-                        const t = trackMap  ? (trackMap[key]  || {}) : {};
+                        const h = filterHonorsToEra(honorsMap ? (honorsMap[key] || {}) : {}, gradYear);
+                        const t = filterHonorsToEra(trackMap  ? (trackMap[key]  || {}) : {}, gradYear);
                         const honorList = [
                             { label:'XC All-Ohio',        cls:'badge-all-ohio',       years: h.allOhio },
                             { label:'XC State',           cls:'badge-state',          years: h.stateQual },
@@ -9045,7 +9074,7 @@
                 return out.join('');
             }).join('');
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
-                <div class="card-coached-title">⏱️ Coached at Perry ›</div>${lines}</div>`;
+                <div class="card-coached-title">📋 Coached at Perry ›</div>${lines}</div>`;
         }
 
         let coachingMapCache = { size: -1, map: null };
@@ -10199,8 +10228,8 @@
                 if (hasData) {
                     const safeId = rosterAthlete.name.toLowerCase().replace(/[^a-z0-9]/g, '');
                     const videosHtml = buildAthleteVideosHtml(e.name, videosMap);
-                    const honorBadgesHtml = buildCardHonorBadgesHtml(e.name, honorsMap, trackMap);
-                    const honorDetailHtml = buildCardHonorsDetailHtml(e.name, honorsMap, trackMap);
+                    const honorBadgesHtml = buildCardHonorBadgesHtml(e.name, honorsMap, trackMap, e.hsGradYear);
+                    const honorDetailHtml = buildCardHonorsDetailHtml(e.name, honorsMap, trackMap, e.hsGradYear);
                     const postHSBestsHtml = buildPostHSBestsHtml(e.name, postHSBestsMap);
                     html += `
                         <div class="athlete-card" data-name="${e.name.toLowerCase()}" data-college="${e.colleges.join(' ').toLowerCase()}" data-year="${e.hsGradYear}">
@@ -10229,8 +10258,8 @@
                         </div>`;
                 } else {
                     const videosHtml = buildAthleteVideosHtml(e.name, videosMap);
-                    const honorBadgesHtml = buildCardHonorBadgesHtml(e.name, honorsMap, trackMap);
-                    const honorDetailHtml = buildCardHonorsDetailHtml(e.name, honorsMap, trackMap);
+                    const honorBadgesHtml = buildCardHonorBadgesHtml(e.name, honorsMap, trackMap, e.hsGradYear);
+                    const honorDetailHtml = buildCardHonorsDetailHtml(e.name, honorsMap, trackMap, e.hsGradYear);
                     const postHSBestsHtml = buildPostHSBestsHtml(e.name, postHSBestsMap);
                     const hasExpandable = videosHtml || honorDetailHtml || postHSBestsHtml;
                     html += `
