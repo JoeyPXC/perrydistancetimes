@@ -2536,6 +2536,7 @@
         function mergeAthleteInto(main, other) {
             athleteEventKeys(other).forEach(k => {
                 if (!main[k]) { main[k] = JSON.parse(JSON.stringify(other[k])); return; }
+                main[k].years = [...new Set([...(main[k].years || []), ...(other[k].years || [])])];
                 ['9th', '10th', '11th', '12th'].forEach(g => {
                     if ((!main[k][g] || main[k][g] === '--') && other[k][g] && other[k][g] !== '--') main[k][g] = other[k][g];
                 });
@@ -2650,12 +2651,15 @@
             sheets.forEach(({ rows, gender, layout }) => (rows || []).forEach(row => {
                 if (!row || row.length < 5) return;
                 const name = (row[1] || '').trim(); if (skip(name)) return;
-                const y = rowClassYear(row, layout); if (y == null) return;
+                const known = rowClassYear(row, layout);
+                const y = known != null ? known : rowClassYear(row, layout, true); if (y == null) return;
                 const k = gender + '|' + name;
-                if (!seen.has(k)) seen.set(k, { name, years: [] });
-                seen.get(k).years.push(y);
+                if (!seen.has(k)) seen.set(k, { name, years: [], rough: [] });
+                seen.get(k)[known != null ? 'years' : 'rough'].push(y);
             }));
-            seen.forEach((v, k) => registerNameYears(k, v.name, v.years));
+            // Known class years first. A year with no grade only starts a second person if it is
+            // more than SAME_NAME_YEAR_GAP from everyone already listed under that name.
+            seen.forEach((v, k) => { registerNameYears(k, v.name, v.years); registerNameYears(k, v.name, v.rough); });
             sheets.forEach(({ rows, gender, layout }) => (rows || []).forEach(row => {
                 if (!row || row.length < 5) return;
                 const name = (row[1] || '').trim(); if (skip(name)) return;
@@ -2681,7 +2685,7 @@
         function separateCrossGenderNames(sheets, seen) {
             seen.forEach((v, k) => {
                 const g = k.charAt(0), lower = v.name.toLowerCase();
-                if (!crossGenderSeen[g].has(lower)) crossGenderSeen[g].set(lower, Math.max.apply(null, v.years));
+                if (!crossGenderSeen[g].has(lower)) crossGenderSeen[g].set(lower, Math.max.apply(null, v.years.length ? v.years : v.rough));
             });
             crossGenderSeen.F.forEach((yr, lower) => {
                 if (!crossGenderSeen.M.has(lower) || crossGenderSuffix.has(lower)) return;
@@ -2700,6 +2704,13 @@
                     if (key && !SUFFIXED_NAME.test(name)) row[1] = key;
                 });
             });
+        }
+
+        // Every year typed in the sheet's Year column for this athlete and event (graded or not).
+        function rowYears(prev, row) {
+            const y = parseInt(String(row[3] || '').trim(), 10);
+            const list = (prev && prev.years) || [];
+            return (y >= 1950 && y <= 2100 && !list.includes(y)) ? [...list, y] : list;
         }
 
         function ingestEventRows(store, eventName, rows, gender, layout) {
@@ -2721,6 +2732,7 @@
                     shown[k] = (t && t !== '--' && t !== '0.0' && t !== '0') ? (formatOver60(t, eventName) + (yr ? ` (${yr})` : '')) : '--';
                 });
                 store[name][eventName] = {
+                    years: rowYears(store[name][eventName], row),
                     'PR': (pr && pr !== '0.0' && pr !== '0') ? pr : '--',
                     '9th': shown['9th'], '10th': shown['10th'], '11th': shown['11th'], '12th': shown['12th']
                 };
@@ -7343,6 +7355,7 @@
                         let m12 = (srTime && srTime !== '--' && srTime !== '0.0' && srTime !== '0') ? (srTime + (srYear ? ` (${srYear})` : '')) : '--';
 
                         updatedAthletes[name][eventName] = { 
+                            years: rowYears(updatedAthletes[name][eventName], row),
                             'PR': (pr && pr !== '0.0' && pr !== '0') ? pr : '--', 
                             '9th': m9, '10th': m10, '11th': m11, '12th': m12 
                         };
@@ -8366,7 +8379,8 @@
                 const marks = ['9th', '10th', '11th', '12th'].filter(g => a[k][g] && a[k][g] !== '--').map(g => `${g} ${a[k][g]}`);
                 if (a[k].PR && a[k].PR !== '--') marks.push(`PR ${a[k].PR}`);
                 const h = HISTORICAL_EVENTS.find(x => x.dataKey === k);
-                return marks.length ? `${h ? h.gridLabel : k}: ${marks.join(', ')}` : '';
+                const yrs = (a[k].years || []).slice().sort();
+                return marks.length ? `${h ? h.gridLabel : k}${yrs.length ? ' (' + yrs.join(', ') + ')' : ''}: ${marks.join(', ')}` : '';
             }).filter(Boolean);
         }
 
@@ -8388,6 +8402,7 @@
                 if (!a || !a.name) return;
                 const info = dcSeasonInfo(a);
                 const base = { name: a.name, gender: a.gender === 'F' ? 'Girls' : 'Boys', gradYear: a.gradYear, info };
+                base.lines = dcEventLines(a);
                 if (!a.gradYear) { missing.push({ ...base, lines: [...dcHistoryLines(a), ...dcEventLines(a)] }); return; }
                 if (a.gradYear < 1970 || a.gradYear > cur + 5) odd.push(base);
                 // Track seasons end at the class year and XC seasons at class year - 1, and nobody runs
@@ -8444,7 +8459,7 @@
                 section('missing', '🎓 No graduation year', 'Most recent seasons first. Every mark and meet-history season the app has under each name, to help you narrow down the class.', r.missing,
                     it => it.lines.length ? it.lines.join('\n') : 'no marks or meet history on file') +
                 section('mismatch', '⚠️ Seasons don\'t fit the graduation year', 'Either the class year or one of the season years is probably off.', r.mismatch,
-                    it => `Class of ${it.gradYear} · ${dcSeasonsText(it.info)} — ${it.why}`) +
+                    it => `Class of ${it.gradYear} · ${dcSeasonsText(it.info)} — ${it.why}\n${it.lines.join('\n')}`) +
                 section('odd', '❓ Graduation year looks off', 'Before 1970 or more than 5 years from now.', r.odd,
                     it => `Class of ${it.gradYear}`) +
                 `<div style="padding:10px 4px;color:var(--text-muted);font-size:12px;">Based on the data loaded right now. After you fix a sheet, tap Force Sync in the ☰ menu and reopen this page.</div>`;
@@ -9688,7 +9703,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-21 v1';
+        const BUILD_ID = '2026-12-21 v3';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
