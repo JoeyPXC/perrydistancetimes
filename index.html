@@ -8354,6 +8354,27 @@
             return { years: list, min: list[0] || null, max: list[list.length - 1] || null, events };
         }
 
+        // Every event with a mark, dated or not: one line each, e.g. "1600m: 10th 5:01 (2004), PR 4:58"
+        function dcEventLines(a) {
+            return athleteEventKeys(a).map(k => {
+                const marks = ['9th', '10th', '11th', '12th'].filter(g => a[k][g] && a[k][g] !== '--').map(g => `${g} ${a[k][g]}`);
+                if (a[k].PR && a[k].PR !== '--') marks.push(`PR ${a[k].PR}`);
+                const h = HISTORICAL_EVENTS.find(x => x.dataKey === k);
+                return marks.length ? `${h ? h.gridLabel : k}: ${marks.join(', ')}` : '';
+            }).filter(Boolean);
+        }
+
+        // Seasons in the meet history and Results log. Exact name matches only (including
+        // merged spellings), so a lone surname like "Brown" doesn't pick up other Browns.
+        let dcHistory = { xc: {}, track: {}, log: {} };
+        function dcHistoryLines(a) {
+            const keys = [a.name, ...(a.aliases || [])].map(n => n.toLowerCase().replace(/[^a-z0-9]/g, ''));
+            const yearsIn = pick => Array.from(new Set(keys.flatMap(k => Object.keys(pick(k) || {})))).sort();
+            const xc = yearsIn(k => dcHistory.xc[k] && dcHistory.xc[k].seasons);
+            const track = yearsIn(k => ({ ...((dcHistory.track[k] || {}).seasons), ...dcHistory.log[k] }));
+            return [xc.length ? `XC seasons in meet history: ${xc.join(', ')}` : '', track.length ? `Track seasons in meet history: ${track.join(', ')}` : ''].filter(Boolean);
+        }
+
         function dataCheckCollect() {
             const cur = new Date().getFullYear();
             const missing = [], mismatch = [], odd = [];
@@ -8361,7 +8382,7 @@
                 if (!a || !a.name) return;
                 const info = dcSeasonInfo(a);
                 const base = { name: a.name, gender: a.gender === 'F' ? 'Girls' : 'Boys', gradYear: a.gradYear, info };
-                if (!a.gradYear) { missing.push(base); return; }
+                if (!a.gradYear) { missing.push({ ...base, lines: [...dcHistoryLines(a), ...dcEventLines(a)] }); return; }
                 if (a.gradYear < 1970 || a.gradYear > cur + 5) odd.push(base);
                 // Track seasons end at the class year and XC seasons at class year - 1, and nobody runs
                 // more than 4 years, so a season after the class year or 5+ years before it can't be right.
@@ -8385,7 +8406,11 @@
             history.pushState({ overlay: 'datacheck' }, '');
             document.getElementById('dataCheckOverlay').classList.add('open');
             document.getElementById('dataCheckBody').innerHTML = '<div class="ap-empty">Loading…</div>';
-            Promise.race([rosterFullyLoaded, new Promise(r => setTimeout(r, 25000))]).then(drawDataCheck);
+            Promise.race([rosterFullyLoaded, new Promise(r => setTimeout(r, 25000))])
+                .then(() => Promise.all([getXCHistoryData(), getTrackHistoryData(), getResultsLog()]))
+                .then(([xc, track, log]) => { dcHistory = { xc: xc || {}, track: track || {}, log: log || {} }; })
+                .catch(e => console.warn('Data Check: meet history unavailable', e))
+                .then(drawDataCheck);
         }
         function closeDataCheckOverlay() {
             document.getElementById('dataCheckOverlay').classList.remove('open');
@@ -8401,7 +8426,7 @@
                 if (!items.length) return `<div class="coach-card" style="padding:12px 14px;"><strong>✅ ${title}</strong><div style="color:var(--text-muted);font-size:12px;margin-top:4px;">Nothing to fix.</div></div>`;
                 const rows = items.slice(0, cap).map(it => `<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;">
                     <strong>${homeEsc(it.name)}</strong> <span style="color:var(--text-muted);">· ${it.gender}</span>
-                    <div style="color:var(--text-muted);font-size:12px;">${homeEsc(line(it))}</div></div>`).join('');
+                    <div style="color:var(--text-muted);font-size:12px;white-space:pre-line;">${homeEsc(line(it))}</div></div>`).join('');
                 return `<details class="coach-card" style="padding:12px 14px;"${key === 'missing' ? ' open' : ''}>
                     <summary style="cursor:pointer;font-weight:800;">${title} (${items.length})</summary>
                     <div style="color:var(--text-muted);font-size:12px;margin:6px 0;">${note}</div>
@@ -8410,8 +8435,8 @@
                 </details>`;
             };
             body.innerHTML =
-                section('missing', '🎓 No graduation year', 'Most recent seasons first. The seasons and events shown are what the app already has, to help you narrow down the class.', r.missing,
-                    it => `${dcSeasonsText(it.info)}${it.info.events.length ? ' · ' + it.info.events.slice(0, 4).join(', ') : ''}`) +
+                section('missing', '🎓 No graduation year', 'Most recent seasons first. Every mark and meet-history season the app has under each name, to help you narrow down the class.', r.missing,
+                    it => it.lines.length ? it.lines.join('\n') : 'no marks or meet history on file') +
                 section('mismatch', '⚠️ Seasons don\'t fit the graduation year', 'Either the class year or one of the season years is probably off.', r.mismatch,
                     it => `Class of ${it.gradYear} · ${dcSeasonsText(it.info)} — ${it.why}`) +
                 section('odd', '❓ Graduation year looks off', 'Before 1970 or more than 5 years from now.', r.odd,
@@ -8422,7 +8447,7 @@
         function copyDataCheck(key, btn) {
             const items = (dataCheckResult && dataCheckResult[key]) || [];
             const lines = ['Name\tGender\tClass year\tSeasons seen\tEvents'].concat(items.map(it =>
-                [it.name, it.gender, it.gradYear || '', it.info.years.length ? (it.info.min === it.info.max ? it.info.min : it.info.min + '-' + it.info.max) : '', it.info.events.join(', ')].join('\t')));
+                [it.name, it.gender, it.gradYear || '', it.info.years.length ? (it.info.min === it.info.max ? it.info.min : it.info.min + '-' + it.info.max) : '', (it.lines || it.info.events).join('; ')].join('\t')));
             const text = lines.join('\n');
             const done = () => { if (btn) { btn.textContent = 'Copied ' + items.length + ' rows ✓'; setTimeout(() => { btn.textContent = 'Copy list for a spreadsheet'; }, 2500); } };
             (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(done, () => {
