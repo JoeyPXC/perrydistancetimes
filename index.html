@@ -9012,10 +9012,14 @@
             rows.forEach(r => { if (r.start) for (let y = r.start; y <= (r.end || cur); y++) years.add(y); });
             return years.size;
         }
+        // Seasons coached, counted separately for Cross Country and Track. Each calendar year counts once per
+        // sport, whatever the role (head, assistant, middle school) or team (boys, girls), so no doubling up.
         function coachSeasonsLineHtml(rows, muted) {
-            const n = coachTotalSeasons(rows);
-            if (!n) return '';
-            return `<div style="${muted ? 'color:var(--text-muted);font-size:12px;' : ''}margin-top:4px;">Total seasons coached: ${n}</div>`;
+            const style = (muted ? 'color:var(--text-muted);font-size:12px;' : '') + 'margin-top:4px;';
+            const xc = coachTotalSeasons(rows.filter(r => r.sport === 'xc'));
+            const track = coachTotalSeasons(rows.filter(r => r.sport !== 'xc'));
+            const line = (label, n) => n ? `<div style="${style}">${label} seasons coached: ${n}</div>` : '';
+            return line('Cross Country', xc) + line('Track', track);
         }
         function coachPositionLabel(r) {
             if (r.level === 'ms') {
@@ -9652,7 +9656,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-20 v9';
+        const BUILD_ID = '2026-12-20 v10';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
