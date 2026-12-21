@@ -2708,7 +2708,10 @@
 
         // Every year typed in the sheet's Year column for this athlete and event (graded or not).
         function rowYears(prev, row) {
-            const y = parseInt(String(row[3] || '').trim(), 10);
+            // Accepts 1987, 87, '87 or a date such as 5/12/1987 or 5/12/87.
+            const t = String(row[3] || '').trim();
+            const full = t.match(/(19|20)\d\d/), short = t.match(/(?:^'?|\/)(\d\d)$/);
+            const y = full ? +full[0] : short ? +short[1] + (+short[1] > 40 ? 1900 : 2000) : NaN;
             const list = (prev && prev.years) || [];
             return (y >= 1950 && y <= 2100 && !list.includes(y)) ? [...list, y] : list;
         }
@@ -9703,7 +9706,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-21 v3';
+        const BUILD_ID = '2026-12-21 v4';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
