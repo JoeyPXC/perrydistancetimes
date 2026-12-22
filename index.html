@@ -2644,10 +2644,49 @@
             if (fresh) created.forEach((c, i) => { c.key = (i === created.length - 1) ? name : label(c); });   // newest = plain name
             else created.forEach(c => { c.key = label(c); });
         }
+        // A sheet that lists one best per grade by name can put two same-named people on ONE row
+        // (e.g. a 1986 10th grade mark beside a 2016 11th grade mark). Split such a row by era, and
+        // give each part its own PR, Year and Grade, so the renaming below can tell them apart.
+        function splitMixedEraRow(row, layout) {
+            const cols = layout === 'xc' ? [9, 14, 19, 24] : [7, 11, 15, 19], add = layout === 'xc' ? 1 : 0;   // Sr, Jr, So, Fr
+            const slots = cols.map((c, k) => ({ c, k, year: parseInt(row[c], 10), mark: String(row[c + 1] || '').trim() }))
+                .filter(x => x.year >= 1950 && x.year <= 2100)
+                .map(x => ({ ...x, cls: x.year + x.k + add }))
+                .sort((a, b) => a.cls - b.cls);
+            const groups = [];
+            slots.forEach(x => {
+                const g = groups[groups.length - 1];
+                if (g && x.cls - g[0].cls <= SAME_NAME_YEAR_GAP) g.push(x); else groups.push([x]);
+            });
+            if (groups.length < 2) return [row];
+            const field = slots.some(x => /\d\s*['-]\s*\d/.test(x.mark));
+            const score = m => field ? -parseFieldMark(m) : cleanTimeToSeconds(m);
+            const pr = String(row[4] || '').trim();
+            const prIsGraded = slots.some(x => score(x.mark) === score(pr));
+            const rowYear = parseInt(row[3], 10);
+            return groups.map(g => {
+                const best = g.filter(x => isFinite(score(x.mark))).sort((a, b) => score(a.mark) - score(b.mark))[0] || g[0];
+                const part = row.slice();
+                slots.filter(x => !g.includes(x)).forEach(x => { part[x.c] = ''; part[x.c + 1] = ''; });
+                // A PR that matches no grade column stays with the era of the row's Year.
+                if (!prIsGraded && g.some(x => Math.abs(x.year - rowYear) <= 3)) return part;
+                part[2] = String(12 - best.k); part[3] = String(best.year); part[4] = best.mark;
+                return part;
+            });
+        }
+
         // sheets: [{ rows, gender, layout }]. Renames row[1] in place, before the rows are loaded.
         function disambiguateSameNames(sheets) {
             const skip = n => !n || SUFFIXED_NAME.test(n) || ['name', 'athlete', 'team total'].includes(n.toLowerCase());
             const seen = new Map();
+            sheets.forEach(({ rows, layout }) => {
+                for (let i = (rows || []).length - 1; i >= 0; i--) {
+                    const row = rows[i];
+                    if (!row || row.length < 5 || skip((row[1] || '').trim())) continue;
+                    const parts = splitMixedEraRow(row, layout);
+                    if (parts.length > 1) rows.splice(i, 1, ...parts);
+                }
+            });
             sheets.forEach(({ rows, gender, layout }) => (rows || []).forEach(row => {
                 if (!row || row.length < 5) return;
                 const name = (row[1] || '').trim(); if (skip(name)) return;
@@ -9706,7 +9745,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-21 v4';
+        const BUILD_ID = '2026-12-21 v5';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
