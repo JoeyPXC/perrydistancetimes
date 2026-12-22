@@ -974,7 +974,11 @@
             // Wipes the saved sheet copies so the next load downloads everything.
             // Used by the manual sync button and by opening the app with ?fresh
             window.clearSheetCache = function () {
-                try { return db().then(d => { d.transaction(STORE, 'readwrite').objectStore(STORE).clear(); }).catch(() => {}); }
+                try { return db().then(d => new Promise(done => {
+                    const tx = d.transaction(STORE, 'readwrite');
+                    tx.oncomplete = tx.onerror = tx.onabort = () => done();
+                    tx.objectStore(STORE).clear();
+                })).catch(() => {}); }
                 catch (e) { return Promise.resolve(); }
             };
             try { if (/[?&]fresh\b/.test(location.search)) window.__sheetCacheCleared = window.clearSheetCache(); } catch (e) {}
@@ -7286,7 +7290,12 @@
             postHSBestsCache = null;         postHSBestsFetchPromise = null;
             resultsLogPromise = null;
             xcAveragesCache = null;          xcAveragesFetchPromise = null;
-            historyStatsCache = null;
+            historyStatsCache = null;        historyStatsPromise = null;
+            Object.keys(historicalCache).forEach(k => delete historicalCache[k]);
+            Object.keys(oldSeasonTotals).forEach(k => delete oldSeasonTotals[k]);
+            Object.keys(oldSeasonGender).forEach(k => delete oldSeasonGender[k]);
+            const oldSchedule = scheduleData; scheduleData = null;
+            loadSchedule().catch(() => { scheduleData = oldSchedule; });
             indoorRecordsCache = { M: null, F: null };
             trackRecordsCache = { M: null, F: null };
             trackRecordsFetchPromise = { M: null, F: null };
@@ -7303,9 +7312,6 @@
         }
 
         async function fetchLiveGoogleSheets(isManualClick = false) {
-            loadCollegeRunners();   // alumni Sheets load alongside the leaderboard sheets
-            loadOtherCollegeTrack();   // profile-only college track athletes
-            loadCollegeLogos();
             let updatedAthletes = {}; 
             let count = 0;
             const syncBtn = document.querySelector('.header-sync-btn');
@@ -7314,9 +7320,13 @@
                 if(syncBtn) syncBtn.classList.add('spinning');
                 showMessage("Syncing real-time records from Google Sheets...");
                 if (window.clearSheetCache) { try { await window.clearSheetCache(); } catch (e) {} }
+                window.__syncStamp = Date.now();
                 clearSecondaryDataCaches();
                 resetExtraEvents();
             }
+            loadCollegeRunners();   // alumni Sheets load alongside the leaderboard sheets
+            loadOtherCollegeTrack();   // profile-only college track athletes
+            loadCollegeLogos();
 
             // Loads one gender's set of leaderboard sheets into
             // updatedAthletes, tagging each athlete with gender:'M' or 'F'.
@@ -7556,7 +7566,7 @@
         // whether the URL already has a query string (the /pub doc URLs don't).
         function cacheBustUrl(url) {
             const sep = url.includes('?') ? '&' : '?';
-            return url + sep + 'cachebust=' + Math.floor(Date.now() / 300000);
+            return url + sep + 'cachebust=' + Math.floor(Date.now() / 300000) + (window.__syncStamp || '');
         }
 
         // Parses a Google Docs published HTML page into plain text.
@@ -9745,7 +9755,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-21 v5';
+        const BUILD_ID = '2026-12-21 v6';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
