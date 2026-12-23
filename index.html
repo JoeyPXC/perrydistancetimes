@@ -9359,6 +9359,7 @@
                 return { ...p, hs, latest, seasons: coachTotalSeasons(p.rows) };
             }).sort((a, b) => b.latest - a.latest || b.seasons - a.seasons || a.name.localeCompare(b.name));
             let html = `<div class="accomp-gender-divider">${homeEsc(MIDDLE_SCHOOL_NAME)}</div>`;
+            html += `<div class="coach-card" style="padding:4px 14px;">`;
             list.forEach(p => {
                 const lines = p.rows.slice().sort(endDesc).map(r => {
                     // Every middle school line reads "Middle School Coach" (or Head / Assistant), like the high school lines do.
@@ -9367,11 +9368,12 @@
                 }).join('');
                 const hsLines = p.hs.slice().sort(endDesc).map(r =>
                     `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsureTag(r)}</div>`).join('');
-                html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
-                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>${coachHofBadge(p.name)}
-                    <div class="coach-pos">${lines}${hsLines}${coachSeasonsLineHtml(p.rows.concat(p.hs), false)}</div>
+                html += `<div data-coach="${homeEsc(p.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
+                    <strong>${coachNameHtml(p.name)}</strong>${coachHofBadge(p.name)}
+                    <div style="color:var(--text-muted);font-size:12px;">${lines}${hsLines}${coachSeasonsLineHtml(p.rows.concat(p.hs), true)}</div>
                 </div>`;
             });
+            html += `</div>`;
             return html;
         }
 
@@ -9771,7 +9773,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-23';
+        const BUILD_ID = '2026-12-23 v2';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
