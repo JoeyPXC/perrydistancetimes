@@ -9111,9 +9111,15 @@
             return genders.length === 2 ? 'Boys & Girls' : genders[0] === 'F' ? 'Girls' : genders[0] === 'M' ? 'Boys' : '';
         }
         // Total seasons a person coached: every calendar year counts once, whatever the team, gender or level.
+        // The newest season that counts for a still-active coach: a new Track season starts
+        // counting in March, a new Cross Country season in August.
+        function coachSeasonYear(sport) {
+            const d = new Date(), firstMonth = sport === 'xc' ? 7 : 2;   // 0 = January
+            return d.getMonth() >= firstMonth ? d.getFullYear() : d.getFullYear() - 1;
+        }
         function coachTotalSeasons(rows) {
-            const cur = new Date().getFullYear(), years = new Set();
-            rows.forEach(r => { if (r.start) for (let y = r.start; y <= (r.end || cur); y++) years.add(y); });
+            const years = new Set();
+            rows.forEach(r => { if (r.start) for (let y = r.start; y <= (r.end || coachSeasonYear(r.sport)); y++) years.add(y); });
             return years.size;
         }
         // Seasons coached, counted separately for Cross Country and Track. Each calendar year counts once per
@@ -9279,7 +9285,7 @@
                 // Boys total + a single Girls total (as Mizicko's entry already
                 // does), rather than a "Boys & Girls" line for some years and a
                 // separate single-gender line for others.
-                const cur = new Date().getFullYear();
+                const cur = coachSeasonYear(sport);
                 const byGender = { M: { years: new Set(), open: false, unsure: false, any: false }, F: { years: new Set(), open: false, unsure: false, any: false } };
                 p.st.forEach(r => {
                     if (!r.start) return;
@@ -9295,7 +9301,7 @@
                 const lines = ['M', 'F'].filter(g => byGender[g].any).map(g => {
                     const years = Array.from(byGender[g].years).sort((a, b) => a - b);
                     const n = years.length;
-                    const range = coachYearRuns(years, byGender[g].open);
+                    const range = coachYearRuns(years, byGender[g].open, sport);
                     const label = `${g === 'M' ? 'Boys' : 'Girls'} Head Coach · ${sportLabel}`;
                     return `<div>${homeEsc(label)} · ${range} (${n} season${n === 1 ? '' : 's'})${byGender[g].unsure ? ' <span style="color:var(--text-muted);font-weight:600;">(unconfirmed)</span>' : ''}</div>`;
                 }).join('');
@@ -9526,13 +9532,13 @@
         }
 
         // [2012, 2013, 2014, 2026] -> "2012–2014, 2026" (a run that reaches this year while still coaching ends in "present")
-        function coachYearRuns(years, stillCoaching) {
-            const ys = Array.from(new Set(years)).sort((a, b) => a - b), cur = new Date().getFullYear(), out = [];
+        function coachYearRuns(years, stillCoaching, sport) {
+            const ys = Array.from(new Set(years)).sort((a, b) => a - b), cur = coachSeasonYear(sport), out = [];
             let i = 0;
             while (i < ys.length) {
                 let j = i;
                 while (j + 1 < ys.length && ys[j + 1] === ys[j] + 1) j++;
-                const endLabel = (stillCoaching && j === ys.length - 1 && ys[j] === cur) ? 'present' : ys[j];
+                const endLabel = (stillCoaching && j === ys.length - 1 && ys[j] >= cur) ? 'present' : ys[j];
                 out.push(i === j && endLabel !== 'present' ? `${ys[i]}` : `${ys[i]}–${endLabel}`);
                 i = j + 1;
             }
@@ -9546,7 +9552,7 @@
             if (!mine.length) return '';
             // One block per program (Boys / Girls / Boys & Girls). Head coaching lines come first,
             // then that program's assistant (and other) lines indented underneath, XC before Track.
-            const cur = new Date().getFullYear(), groups = {};
+            const groups = {};
             mine.filter(r => r.level !== 'ms').forEach(r => {
                 // A row for "Boys & Girls" counts toward BOTH the Boys and the Girls lines (same as the
                 // Coaches page), so years merge into one Boys total and one Girls total.
@@ -9556,7 +9562,7 @@
                     const role = r.role === 'head' ? 'head' : r.role === 'assistant' ? 'assistant' : 'other';
                     const part = g.parts[r.sport + '|' + role] = g.parts[r.sport + '|' + role] || { sport: r.sport, role, years: [], open: false };
                     if (r.start) {
-                        for (let y = r.start; y <= (r.end || cur); y++) part.years.push(y);
+                        for (let y = r.start; y <= (r.end || coachSeasonYear(r.sport)); y++) part.years.push(y);
                         if (!r.end) part.open = true;
                     }
                 });
@@ -9576,7 +9582,7 @@
                 const hasHead = parts.some(p => p.role === 'head');
                 return parts.map(p => {
                     const sport = p.sport === 'xc' ? 'Cross Country' : 'Track';
-                    const text = `${prefix}${roleName[p.role]} · ${sport} · ${coachYearRuns(p.years, p.open)}`;
+                    const text = `${prefix}${roleName[p.role]} · ${sport} · ${coachYearRuns(p.years, p.open, p.sport)}`;
                     const indent = p.role === 'assistant' || (p.role === 'other' && hasHead);
                     return indent
                         ? `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${text}</div>`
@@ -9591,13 +9597,13 @@
                 const k = r.sport + '|' + role + '|' + gp;
                 const part = msParts[k] = msParts[k] || { sport: r.sport, role, gp, years: [], open: false };
                 if (r.start) {
-                    for (let y = r.start; y <= (r.end || cur); y++) part.years.push(y);
+                    for (let y = r.start; y <= (r.end || coachSeasonYear(r.sport)); y++) part.years.push(y);
                     if (!r.end) part.open = true;
                 }
             });
             const msLines = Object.values(msParts).filter(p => p.years.length)
                 .sort((x, y) => roleOrder[x.role] - roleOrder[y.role] || (x.sport === y.sport ? 0 : x.sport === 'xc' ? -1 : 1))
-                .map(p => `<div style="color:var(--text-muted);font-size:12px;${lines ? 'margin-left:14px;' : ''}">${lines ? '↳ ' : ''}${p.gp}${homeEsc(MIDDLE_SCHOOL_NAME)} ${roleName[p.role]} · ${p.sport === 'xc' ? 'Cross Country' : 'Track'} · ${coachYearRuns(p.years, p.open)}</div>`).join('');
+                .map(p => `<div style="color:var(--text-muted);font-size:12px;${lines ? 'margin-left:14px;' : ''}">${lines ? '↳ ' : ''}${p.gp}${homeEsc(MIDDLE_SCHOOL_NAME)} ${roleName[p.role]} · ${p.sport === 'xc' ? 'Cross Country' : 'Track'} · ${coachYearRuns(p.years, p.open, p.sport)}</div>`).join('');
             if (!lines && !msLines) return '';
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
                 <div class="card-coached-title">📋 Coached at Perry ›</div>${lines}${msLines}</div>`;
@@ -9773,7 +9779,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-23 v3';
+        const BUILD_ID = '2026-12-23 v4';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
