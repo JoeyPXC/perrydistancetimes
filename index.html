@@ -9597,7 +9597,7 @@
             });
             const msLines = Object.values(msParts).filter(p => p.years.length)
                 .sort((x, y) => roleOrder[x.role] - roleOrder[y.role] || (x.sport === y.sport ? 0 : x.sport === 'xc' ? -1 : 1))
-                .map(p => `<div>${p.gp}${homeEsc(MIDDLE_SCHOOL_NAME)} ${roleName[p.role]} · ${p.sport === 'xc' ? 'Cross Country' : 'Track'} · ${coachYearRuns(p.years, p.open)}</div>`).join('');
+                .map(p => `<div style="color:var(--text-muted);font-size:12px;${lines ? 'margin-left:14px;' : ''}">${lines ? '↳ ' : ''}${p.gp}${homeEsc(MIDDLE_SCHOOL_NAME)} ${roleName[p.role]} · ${p.sport === 'xc' ? 'Cross Country' : 'Track'} · ${coachYearRuns(p.years, p.open)}</div>`).join('');
             if (!lines && !msLines) return '';
             return `<div class="card-coached" data-coach="${homeEsc(mine[0].name)}" onclick="event.stopPropagation(); openCoachingHistoryFor(this.dataset.coach)">
                 <div class="card-coached-title">📋 Coached at Perry ›</div>${lines}${msLines}</div>`;
@@ -9773,7 +9773,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-23 v2';
+        const BUILD_ID = '2026-12-23 v3';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
