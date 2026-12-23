@@ -679,6 +679,7 @@
         .badge-team-dist    { background:#ccfbf1; color:#0f766e; box-shadow:inset 0 0 0 1.5px #0f766e; }
         .badge-team-fed     { background:#fee2e2; color:#991b1b; box-shadow:inset 0 0 0 1.5px #991b1b; }
         .badge-team-county  { background:#fef3c7; color:#92400e; box-shadow:inset 0 0 0 1.5px #92400e; }
+        .badge-t-hof          { background:linear-gradient(135deg,#c9a227 0%,#f3d772 45%,#d4af37 70%,#b8901f 100%); color:#000; }
         .badge-t-state-champ  { background:#14532d; color:#fbbf24; }
         .badge-t-runner-up    { background:#166534; color:#d1fae5; }
         .badge-t-all-ohio     { background:#3b0764; color:#e9d5ff; }
@@ -4728,7 +4729,7 @@
 
         // Accomplishments option: offered when the athlete has XC/track honors on
         // file (same data as the roster card's Honors section). Biggest honors first.
-        const PRCARD_HONOR_ORDER = ['Track State Champion', 'Track State Runner-Up', 'XC All-Ohio', 'Track All-Ohio',
+        const PRCARD_HONOR_ORDER = ['Perry Hall of Fame', 'Track State Champion', 'Track State Runner-Up', 'XC All-Ohio', 'Track All-Ohio',
             'XC State Qualifier', 'Track State Qualifier', 'XC District Champion', 'Track Regional Champ', 'Track District Champ',
             'XC Regional Qualifier', 'Track Regional Qual', 'XC 1st Team All-Federal', 'XC FL Champion', 'Track FL Champion',
             'XC 1st Team All-County', 'XC County Champion', 'Track County Champ',
@@ -5169,7 +5170,7 @@
                 ['XC FL Champion Team', h.teamFed], ['XC County Champion Team', h.teamCounty],
             ].filter(r => r[1] && r[1].length).map(r => ({ label: r[0], count: r[1].length, years: r[1].slice().sort((a, b) => a - b).join(', ') }));
             const tr = [
-                ['Track State Champion', t.tStateChamp], ['Track State Runner-Up', t.tStateRunnerUp], ['Track All-Ohio', t.tAllOhio],
+                ['Perry Hall of Fame', t.tHof], ['Track State Champion', t.tStateChamp], ['Track State Runner-Up', t.tStateRunnerUp], ['Track All-Ohio', t.tAllOhio],
                 ['Track State Qualifier', t.tStateQual], ['Track Regional Champ', t.tRegChamp], ['Track District Champ', t.tDistChamp],
                 ['Track FL Champion', t.tFLChamp], ['Track County Champ', t.tCountyChamp], ['Track Regional Qual', t.tRegQual],
             ].filter(r => r[1] && r[1].length).map(r => ({ label: r[0], count: r[1].length, years: r[1].slice().sort().join(', ') }));
@@ -5435,6 +5436,7 @@
                 out[k] = (obj[k] || []).filter(e => {
                     const m = String(e).match(/(\d{4})\s*$/);
                     const y = m ? parseInt(m[1], 10) : NaN;
+                    if (k === 'tHof') return !isNaN(y) && y >= gradYear;   // inducted after graduating
                     return !isNaN(y) && y >= lo && y <= hi;
                 });
             });
@@ -5462,6 +5464,7 @@
             if (h.teamFed && h.teamFed.length)       badges += `<span class="card-honor-badge badge-team-fed">XC FL Team Champs${xN(h.teamFed)}</span>`;
             if (h.teamCounty && h.teamCounty.length) badges += `<span class="card-honor-badge badge-team-county">XC County Team Champs${xN(h.teamCounty)}</span>`;
             // Track honors
+            if (t.tHof && t.tHof.length) badges = `<span class="card-honor-badge badge-t-hof">Perry Hall of Fame</span>` + badges;
             if (t.tStateChamp && t.tStateChamp.length)  badges += `<span class="card-honor-badge badge-t-state-champ">Track State Champ${xN(t.tStateChamp)}</span>`;
             if (t.tStateRunnerUp && t.tStateRunnerUp.length) badges += `<span class="card-honor-badge badge-t-runner-up">Track Runner-Up${xN(t.tStateRunnerUp)}</span>`;
             if (t.tAllOhio && t.tAllOhio.length)    badges += `<span class="card-honor-badge badge-t-all-ohio">Track All-Ohio${xN(t.tAllOhio)}</span>`;
@@ -5497,6 +5500,7 @@
             ].filter(r => r.years && r.years.length);
 
             const trackRows = [
+                { label: 'Perry Hall of Fame',   entries: t.tHof,          cls: 'badge-t-hof' },
                 { label: 'Track State Champion', entries: t.tStateChamp,   cls: 'badge-t-state-champ' },
                 { label: 'Track State Runner-Up',entries: t.tStateRunnerUp,cls: 'badge-t-runner-up' },
                 { label: 'Track All-Ohio',        entries: t.tAllOhio,     cls: 'badge-t-all-ohio' },
@@ -5566,13 +5570,13 @@
 
                     const addHonor = (key, honor, year, event) => {
                         if (!map[key]) map[key] = {
-                            tStateChamp:[], tStateRunnerUp:[], tAllOhio:[],
+                            tHof:[], tStateChamp:[], tStateRunnerUp:[], tAllOhio:[],
                             tStateQual:[], tRegChamp:[], tDistChamp:[],
                             tRegQual:[], tFLChamp:[], tCountyChamp:[]
                         };
                         const yr = parseInt(year);
                         const ev = event || '';
-                        const entry = ev ? `${ev} ${yr}` : `${yr}`;
+                        const entry = (ev && honor !== 'tHof') ? `${ev} ${yr}` : `${yr}`;
                         if (!map[key][honor].includes(entry)) map[key][honor].push(entry);
                     };
 
@@ -5586,7 +5590,8 @@
                         const key = name.toLowerCase().trim();
 
                         const h = honor.toLowerCase();
-                        if (h.includes('state champion'))    { addHonor(key, 'tStateChamp',   year, event); addHonor(key, 'tAllOhio', year, event); addHonor(key, 'tStateQual', year, event); }
+                        if (h.includes('hall of fame') || /\bhof\b/.test(h)) { addHonor(key, 'tHof', year, ''); }
+                        else if (h.includes('state champion'))    { addHonor(key, 'tStateChamp',   year, event); addHonor(key, 'tAllOhio', year, event); addHonor(key, 'tStateQual', year, event); }
                         else if (h.includes('runner-up') || h.includes('runner up')) { addHonor(key, 'tStateRunnerUp', year, event); addHonor(key, 'tAllOhio', year, event); addHonor(key, 'tStateQual', year, event); }
                         else if (h.includes('all-ohio') || h.includes('all ohio'))   { addHonor(key, 'tAllOhio',  year, event); addHonor(key, 'tStateQual', year, event); }
                         else if (h.includes('state qual'))   { addHonor(key, 'tStateQual',  year, event); }
@@ -7000,6 +7005,7 @@
                         const h = filterHonorsToEra(honorsMap ? (honorsMap[key] || {}) : {}, gradYear);
                         const t = filterHonorsToEra(trackMap  ? (trackMap[key]  || {}) : {}, gradYear);
                         const honorList = [
+                            { label:'Perry Hall of Fame', cls:'badge-t-hof',          years: t.tHof },
                             { label:'XC All-Ohio',        cls:'badge-all-ohio',       years: h.allOhio },
                             { label:'XC State',           cls:'badge-state',          years: h.stateQual },
                             { label:'XC Dist Champ',      cls:'badge-dist-champ',     years: h.distChamp },
@@ -9295,7 +9301,7 @@
                 }).join('');
                 const assistantLines = p.assistants.map(r => `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('');
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
-                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
+                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>${coachHofBadge(p.name)}
                     <div class="coach-pos">${lines}${assistantLines}${coachSeasonsLineHtml(p.st.concat(p.assistants), false)}</div>
                     <div class="coach-tags" id="${id}" style="flex-wrap:wrap;"><span class="coach-stats-loading"><span class="coach-stats-spinner"></span>Loading stats…</span></div>
                 </div>`;
@@ -9324,7 +9330,7 @@
                                 Math.min(...a.all.map(r => r.start ?? 9999)) - Math.min(...b.all.map(r => r.start ?? 9999)));
                 html += `<div class="records-subhead">Known assistants</div><div class="coach-card" style="padding:4px 14px;">` +
                     assistantPeople.map(e => `<div data-coach="${homeEsc(e.name)}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">
-                        <strong>${coachNameHtml(e.name)}</strong>${e.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(e.specialty)}</span>` : ''}
+                        <strong>${coachNameHtml(e.name)}</strong>${e.specialty ? ` <span style="color:var(--text-muted);">· ${homeEsc(e.specialty)}</span>` : ''}${coachHofBadge(e.name)}
                         ${e.all.map(r => `<div style="color:var(--text-muted);font-size:12px;">${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsure(r)}</div>`).join('')}
                         ${coachSeasonsLineHtml(e.all, true)}
                     </div>`).join('') + `</div>`;
@@ -9362,7 +9368,7 @@
                 const hsLines = p.hs.slice().sort(endDesc).map(r =>
                     `<div style="margin-left:14px;color:var(--text-muted);font-size:12px;">↳ ${homeEsc(coachPositionLabel(r))} · ${coachYearsLabel(r)}${unsureTag(r)}</div>`).join('');
                 html += `<div class="coach-card" data-coach="${homeEsc(p.name)}" style="padding:12px 14px;">
-                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>
+                    <h3 class="coach-name">${coachNameHtml(p.name)}</h3>${coachHofBadge(p.name)}
                     <div class="coach-pos">${lines}${hsLines}${coachSeasonsLineHtml(p.rows.concat(p.hs), false)}</div>
                 </div>`;
             });
@@ -9390,7 +9396,7 @@
             const body = document.getElementById('coachesBody');
             body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Loading coaching history…</div>';
             let rows;
-            try { rows = await fetchCoachHistory(); }
+            try { [rows] = await Promise.all([fetchCoachHistory(), getTrackHonorsMap()]); }
             catch (e) {
                 body.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text-muted);font-weight:700;">Couldn\'t load the coaching history right now. Check your connection and try again.</div>';
                 return;
@@ -9496,6 +9502,16 @@
                 if (COACH_NOT_ATHLETE.some(n => displayName(n).toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim() === k)) return null;
                 return (nameMap || getNewsNameMap().map).get(k) || null;
             } catch (e) { return null; }
+        }
+
+        // Gold Hall of Fame badge for anyone on the Coaching History page who is on the honors sheet
+        function coachHofBadge(name) {
+            const clean = n => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
+            const inducted = [name, COACH_PROFILE_ALIASES[name]].some(n => {
+                const h = n && trackHonorsCache && trackHonorsCache[clean(n)];
+                return h && h.tHof && h.tHof.length;
+            });
+            return inducted ? '<div><span class="card-honor-badge badge-t-hof">Perry Hall of Fame</span></div>' : '';
         }
 
         // A coach name as a tappable link to their athlete profile (plain text if they have none)
