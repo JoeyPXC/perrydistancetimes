@@ -2446,6 +2446,7 @@
             'Joe Tayse': ['JoJo Tayse'],
             'Tyler Griffin': ['Ty Griffin'],
             'Faith Strickland': ['Charliee Strickland'],
+            'Charliee Strickland': ['Faith Strickland'],
         };
         function applyExtraAliases(store) {
             Object.keys(EXTRA_ALIASES).forEach(main => {
@@ -9781,7 +9782,7 @@
 
         // Shown at the bottom of the ☰ menu so you can tell which upload is live.
         // Use the date of the upload; add v2, v3... if there is more than one that day.
-        const BUILD_ID = '2026-12-23 v5';
+        const BUILD_ID = '2026-12-23 v6';
         function initCorrectionsLink() {
             const bs = document.getElementById('buildStamp');
             if (bs) bs.textContent = 'Version: ' + BUILD_ID + (previewEnabled() ? ' · preview on' : '');
